@@ -1,30 +1,47 @@
 <template>
   <div ref="searchRef" class="all-email-search">
-    <div class="search-placeholder" @click="openSearch">
-      <Icon icon="bytesize:search" width="20" height="20"/>
+    <div
+      class="search-placeholder"
+      :class="{ 'is-active': visible || savedSearchSummary }"
+      @click="openSearch"
+    >
+      <Icon class="search-icon" icon="bytesize:search" width="16" height="16"/>
       <span class="search-placeholder-text" :class="{ 'has-search-text': savedSearchSummary }" :title="savedSearchSummary">
         {{ savedSearchSummary || t('searchMail') }}
       </span>
+      <button
+        v-if="savedSearchSummary"
+        type="button"
+        class="search-clear-btn"
+        :title="t('clearSearch')"
+        :aria-label="t('clearSearch')"
+        @click.stop="handleReset"
+      >
+        <Icon icon="material-symbols-light:close-rounded" width="16" height="16" />
+      </button>
     </div>
-    <el-button
+
+    <button
+      type="button"
       class="mobile-search-button"
-      size="default"
+      :class="{ 'has-filter': savedSearchSummary }"
       :aria-label="t('searchMail')"
       :aria-expanded="visible"
       @click="openSearch"
     >
-      <el-icon :size="20">
-        <Icon icon="bytesize:search"/>
-      </el-icon>
-    </el-button>
+      <Icon icon="bytesize:search" width="18" height="18"/>
+    </button>
+
     <Transition name="search-panel-fade" @after-enter="focusInputOnDesktop">
       <div v-if="visible" class="search-panel-shell" @click.stop>
         <el-card class="search-panel" shadow="always">
           <div class="search-input">
+            <Icon class="panel-search-icon" icon="bytesize:search" width="16" height="16"/>
             <el-input
               ref="inputRef"
               v-model="searchText"
               autocomplete="off"
+              clearable
               :placeholder="searchPlaceholder"
               @keyup.enter="handleSearch"
             />
@@ -85,35 +102,29 @@
 </template>
 
 <script setup>
-import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
-import {useRoute} from 'vue-router'
-import {Icon} from '@iconify/vue'
-import {useI18n} from 'vue-i18n'
-import {useAllEmailStore} from '@/store/all-email.js'
-import {useUiStore} from '@/store/ui.js'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Icon } from '@iconify/vue'
+import { useI18n } from 'vue-i18n'
+import { useAllEmailStore } from '@/store/all-email.js'
 
-const {t} = useI18n()
+const { t } = useI18n()
 const emit = defineEmits(['search', 'reset'])
-const route = useRoute()
-const uiStore = useUiStore()
 const allEmailStore = useAllEmailStore()
-let alignFrame = 0
-let listObserver = null
 
 const searchOptions = computed(() => [
-  {label: t('subject'), type: 'subject'},
-  {label: t('sender'), type: 'sender'},
-  {label: t('searchSenderAddress'), type: 'senderAddress'},
-  {label: t('user'), type: 'user'},
-  {label: t('selectEmail'), type: 'account'},
+  { label: t('subject'), type: 'subject' },
+  { label: t('sender'), type: 'sender' },
+  { label: t('searchSenderAddress'), type: 'senderAddress' },
+  { label: t('user'), type: 'user' },
+  { label: t('selectEmail'), type: 'account' },
 ])
 
 const statusOptions = computed(() => [
-  {label: t('all'), value: 'all'},
-  {label: t('received'), value: 'receive'},
-  {label: t('sent'), value: 'send'},
-  {label: t('selectDeleted'), value: 'delete'},
-  {label: t('noRecipientTitle'), value: 'noone'},
+  { label: t('all'), value: 'all' },
+  { label: t('received'), value: 'receive' },
+  { label: t('sent'), value: 'send' },
+  { label: t('selectDeleted'), value: 'delete' },
+  { label: t('noRecipientTitle'), value: 'noone' },
 ])
 
 const searchRef = ref(null)
@@ -155,7 +166,7 @@ const savedSearchSummary = computed(() => {
   return parts.filter(Boolean).join('\u00a0\u00a0')
 })
 const searchPlaceholder = computed(() =>
-  t('searchMailBy', {field: selectedSearchOption.value?.label || t('subject')})
+  t('searchMailBy', { field: selectedSearchOption.value?.label || t('subject') })
 )
 
 watch(startDate, value => {
@@ -293,125 +304,87 @@ function handleReset() {
   closeSearch()
 }
 
-function subjectAnchor() {
-  return document.querySelector('.email-row.all-email .email-subject')
-    || document.querySelector('.email-row.all-email .email-text-skeleton')
-}
-
-function alignSearch() {
-  const el = searchRef.value
-  if (!el) return
-  if (window.matchMedia('(max-width: 767px)').matches) {
-    el.style.left = ''
-    el.style.marginLeft = ''
-    el.style.width = ''
-    return
-  }
-
-  const anchor = subjectAnchor()
-  const header = el.offsetParent
-  if (!anchor || !header || typeof header.getBoundingClientRect !== 'function') return
-
-  const paddingLeft = parseFloat(getComputedStyle(anchor).paddingLeft) || 0
-  const skeletonOffset = anchor.classList.contains('email-text-skeleton') && window.innerWidth >= 1367 ? 5 : 0
-  const left = Math.round(
-    anchor.getBoundingClientRect().left + paddingLeft + skeletonOffset - header.getBoundingClientRect().left
-  ) - 5
-  const preferred = window.innerWidth <= 1080 ? 400 : 450
-  const width = Math.max(220, Math.min(preferred, header.clientWidth - left - 80))
-  el.style.marginLeft = '0'
-  el.style.left = `${left}px`
-  el.style.width = `${width}px`
-}
-
-function scheduleAlign() {
-  if (alignFrame) return
-  alignFrame = requestAnimationFrame(() => {
-    alignFrame = 0
-    alignSearch()
-  })
-}
-
-watch(() => uiStore.accountShow, () => {
-  scheduleAlign()
-  setTimeout(scheduleAlign, 150)
-})
-
-watch(() => route.fullPath, () => {
-  scheduleAlign()
-  setTimeout(scheduleAlign, 50)
-})
-
 onMounted(() => {
   document.addEventListener('click', handleDocumentClick, true)
   document.addEventListener('keydown', handleDocumentKeydown, true)
-  scheduleAlign()
-  setTimeout(scheduleAlign, 50)
-  setTimeout(scheduleAlign, 300)
-  window.addEventListener('resize', scheduleAlign)
-  const main = document.querySelector('.main-container')
-  if (main && typeof ResizeObserver !== 'undefined') {
-    listObserver = new ResizeObserver(() => scheduleAlign())
-    listObserver.observe(main)
-  }
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleDocumentClick, true)
   document.removeEventListener('keydown', handleDocumentKeydown, true)
-  window.removeEventListener('resize', scheduleAlign)
-  listObserver?.disconnect()
-  if (alignFrame) cancelAnimationFrame(alignFrame)
 })
 </script>
 
 <style lang="scss" scoped>
 .all-email-search {
-  position: absolute;
-  left: -1;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 10;
-  width: min(450px, calc(100% - 20px));
+  position: relative;
+  z-index: 20;
+  width: 100%;
+  max-width: 460px;
   height: 36px;
-  @media (max-width: 1080px) {
-    width: min(400px, calc(100% - 20px));
-  }
-}
-
-@media (min-width: 768px) {
-  .all-email-search.account-show {
-    left: 259px;
-  }
 }
 
 .search-placeholder {
   width: 100%;
   height: 36px;
-  border-radius: 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
   box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px;
+  padding: 0 12px;
   background: var(--el-fill-color-light);
   color: var(--el-text-color-secondary);
   text-align: left;
   white-space: nowrap;
   cursor: text;
-  position: relative;
-  z-index: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    border-color: var(--light-border-color);
+  }
+
+  &.is-active {
+    background: var(--el-bg-color);
+    border-color: var(--el-color-primary-light-7);
+  }
+
+  .search-icon {
+    flex-shrink: 0;
+    opacity: 0.75;
+  }
 }
 
 .search-placeholder-text {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 15px;
+  font-size: 13.5px;
 }
 
 .search-placeholder-text.has-search-text {
   color: var(--el-text-color-primary);
+  font-weight: 500;
+}
+
+.search-clear-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--secondary-text-color);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--base-fill);
+    color: var(--el-text-color-primary);
+  }
 }
 
 .mobile-search-button {
@@ -421,11 +394,8 @@ onBeforeUnmount(() => {
 @media (max-width: 767px) {
   .all-email-search {
     position: static;
-    transform: none;
-    width: 32px;
-    height: 32px;
-    flex-shrink: 0;
-    margin-left: auto;
+    width: auto;
+    height: auto;
   }
 
   .search-placeholder {
@@ -434,26 +404,31 @@ onBeforeUnmount(() => {
 
   .mobile-search-button {
     display: inline-flex;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-    --el-button-bg-color: transparent;
-    --el-button-border-color: transparent;
-    --el-button-hover-bg-color: transparent;
-    --el-button-hover-border-color: transparent;
-    --el-button-active-bg-color: transparent;
-    --el-button-active-border-color: transparent;
-    --el-button-outline-color: transparent;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    color: var(--regular-text-color);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+
+    &:hover {
+      background: var(--base-fill);
+      color: var(--el-text-color-primary);
+    }
+
+    &.has-filter {
+      color: var(--el-color-primary);
+      background: var(--el-color-primary-light-9);
+    }
   }
 
   .all-email-search .search-panel-shell {
-    top: calc(100% + 8px);
+    top: calc(100% + 6px);
     left: 50%;
     right: auto;
-    width: min(450px, calc(100vw - 30px));
+    width: min(450px, calc(100vw - 24px));
     translate: -50% 0;
   }
 }
@@ -465,7 +440,6 @@ onBeforeUnmount(() => {
   z-index: 1001;
   width: 100%;
   box-sizing: border-box;
-  background: var(--el-bg-color-overlay);
 }
 
 .search-panel {
@@ -475,9 +449,9 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   --el-card-bg-color: var(--el-bg-color-overlay);
   background-color: var(--el-card-bg-color) !important;
-  border-radius: 6px !important;
-  border: 1px solid var(--el-border-color) !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12) !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--light-border-color) !important;
+  box-shadow: var(--shadow-elevated) !important;
   overflow: hidden;
   isolation: isolate;
 }
@@ -485,69 +459,88 @@ onBeforeUnmount(() => {
 .search-panel :deep(.el-card__body) {
   position: relative;
   z-index: 1;
-  padding: 3px;
+  padding: 6px;
   background-color: var(--el-card-bg-color) !important;
 }
 
 .search-panel-fade-enter-active,
 .search-panel-fade-leave-active {
-  transition: opacity 0.2s, transform 0.2s;
+  transition: opacity 0.18s ease, transform 0.18s ease;
 }
 
 .search-panel-fade-enter-from,
 .search-panel-fade-leave-to {
   opacity: 0;
-  transform: translateY(-4px);
+  transform: translateY(-6px);
 }
 
-.search-actions {
+.search-input {
+  --el-input-bg-color: transparent;
   display: flex;
-  justify-content: flex-end;
-  padding-top: 25px;
-  padding-bottom: 15px;
-  padding-right: 15px;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 8px;
+  border-bottom: 1px solid var(--light-border-color);
+
+  .panel-search-icon {
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+  }
+}
+
+.search-input :deep(.el-input__wrapper),
+.search-input :deep(.el-input__wrapper.is-focus) {
+  box-shadow: none !important;
+  padding-left: 2px;
+}
+
+.search-input :deep(.el-input__inner::placeholder) {
+  font-size: 14px;
 }
 
 .search-content {
-  padding: 20px 15px 0;
+  padding: 16px 12px 0;
 }
 
 .search-content-title {
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 20px;
-  color: var(--el-text-color-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--regular-text-color);
   width: 100%;
   text-align: left !important;
 }
 
 .search-type-title {
-  margin-top: 20px;
+  margin-top: 16px;
 }
 
 .search-options {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 6px;
   margin-top: 8px;
   min-width: 0;
   max-width: 100%;
 }
 
 .search-options :deep(.el-radio-button .el-radio-button__inner) {
-  border-radius: var(--el-border-radius-base);
+  border-radius: 8px !important;
+  border: 1px solid var(--light-border-color) !important;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  box-shadow: none !important;
 }
 
 .search-options :deep(.el-radio-button.is-active .el-radio-button__inner) {
-  box-shadow: none;
-  outline-color: var(--el-color-primary);
+  border-color: var(--el-color-primary) !important;
 }
 
 .search-date-range {
   display: flex;
   gap: 10px;
-  margin-top: 20px;
+  margin-top: 16px;
 }
 
 .search-date-field {
@@ -556,11 +549,11 @@ onBeforeUnmount(() => {
 }
 
 .search-date-label {
-  margin-bottom: 4px;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 20px;
-  color: var(--el-text-color-primary);
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--regular-text-color);
   text-align: left;
 }
 
@@ -568,19 +561,10 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-.search-input {
-  --el-input-bg-color: var(--el-bg-color-overlay);
-  margin: 4px -3px 0;
-  padding: 0 8px 6px;
-  border-bottom: solid 1px var(--el-border-color);
-}
-
-.search-input :deep(.el-input__wrapper),
-.search-input :deep(.el-input__wrapper.is-focus) {
-  box-shadow: none !important;
-}
-
-.search-input :deep(.el-input__inner::placeholder) {
-  font-size: 15px;
+.search-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 18px 12px 10px;
 }
 </style>

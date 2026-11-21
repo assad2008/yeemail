@@ -106,71 +106,184 @@ button, input, select, textarea {
 }
 
 :root {
-    --el-color-primary: #1890ff;
-    --el-color-primary-dark-2: #1064c0;
-    --el-color-primary-light-3: #4dabff;
-    --el-color-primary-light-5: #69c0ff;
-    --el-color-primary-light-7: #91d5ff;
-    --el-color-primary-light-9: #e6f7ff;
+    --el-color-primary: #4f46e5;
+    --el-color-primary-dark-2: #4338ca;
+    --el-color-primary-light-3: #6366f1;
+    --el-color-primary-light-5: #818cf8;
+    --el-color-primary-light-7: #c7d2fe;
+    --el-color-primary-light-8: #e0e7ff;
+    --el-color-primary-light-9: #eef2ff;
 
-    --extra-light-fill: #FAFCFF;
-    --settings-page-background: #fafbfc;
-    --light-ill: #F5F7FA;
-    --light-border: #E4E7ED;
+    --el-bg-color: #ffffff;
+    --el-bg-color-overlay: #ffffff;
+    --el-text-color-primary: #111827;
+    --el-text-color-regular: #374151;
+    --el-text-color-secondary: #6b7280;
+    --el-border-color: #e5e7ef;
+    --el-border-color-light: #eaecf4;
+    --el-border-color-lighter: #eef0f6;
+    --el-fill-color-light: #f3f5fa;
+    --el-fill-color-lighter: #f8f9fc;
+    --el-border-radius-base: 8px;
+
+    --extra-light-fill: #f9fafd;
+    --settings-page-background: #f6f7fb;
+    --light-ill: #f3f5fa;
+    --light-border: #e5e7ef;
     --header-actions-border: inset 0 -1px 0 0 var(--el-border-color-lighter);
-    --aside-backgound: #191A23;
-    --aside-menu-active-background: #27282D;
-    --loadding-background: rgba(255, 255, 255, 0.8);
-    --dark-border: #CDD0D6;
-    --base-fill: #F0F2F5;
-    --regular-text-color: #585d69;
-    --light-border-color: #e7e9ec;
-    --aside-right-border: 3px 0 5px rgba(0, 21, 41, .35);
-    --choose-account-background: var(--el-color-primary-light-8);
-    --el-text-color-regular: var(--el-text-color-primary);
-    --email-scroll-content-color: rgba(25, 41, 59, 0.4);
-    --search-hit-background: #ffe58f;
-    --email-hover-background: #F2F6FC;
-    --email-right-click-background: #FDF6EC;
+    --aside-backgound: #f6f7fb;
+    --aside-text-color: #344054;
+    --aside-muted-color: #667085;
+    --aside-menu-active-background: #eaeefe;
+    --aside-menu-active-color: #4f46e5;
+    --aside-menu-hover-background: #eceff7;
+    --account-panel-bg: #fafbfd;
+    --loadding-background: rgba(255, 255, 255, 0.82);
+    --dark-border: #d0d5dd;
+    --base-fill: #eef0f6;
+    --regular-text-color: #475467;
+    --light-border-color: #eaecf2;
+    --aside-right-border: none;
+    --choose-account-background: #eef2ff;
+    --choose-account-border: rgba(79, 70, 229, 0.28);
+    --email-scroll-content-color: #667085;
+    --email-unread-background: #fafbff;
+    --email-hover-background: #f4f6fc;
+    --email-checked-background: #eef2ff;
+    --email-right-click-background: #f2f4ff;
+    --search-hit-background: #fef08a;
+    --code-tag-bg: #eef2ff;
+    --code-tag-border: rgba(79, 70, 229, 0.2);
+    --code-tag-color: #4338ca;
+    --surface-card: #ffffff;
+    --surface-subtle: #f5f6fa;
     --login-border: none;
-    --form-desc-color: #71717a;
-    --login-switch-color: #006be6;
-    --scrollbar-track-color: #A8ABB2;
-    --base-border-color: #DCDFE6;
-    --secondary-text-color: #909399;
+    --form-desc-color: #667085;
+    --login-switch-color: #4f46e5;
+    --scrollbar-track-color: #c5cad6;
+    --base-border-color: #dcdfe8;
+    --secondary-text-color: #8b95a5;
     --message-block-color: rgba(0, 0, 0, 0);
     --loading-hide-transition: all 200ms;
+    --shadow-soft: 0 8px 28px -8px rgba(15, 23, 42, 0.12), 0 2px 6px -1px rgba(15, 23, 42, 0.05);
+    --shadow-elevated: 0 24px 64px -16px rgba(15, 23, 42, 0.24), 0 4px 16px -4px rgba(15, 23, 42, 0.08);
 }
 
 .dark {
-    --extra-light-fill: #191919;
-    --settings-page-background: var(--extra-light-fill);
-    --light-ill: #262727;
-    --light-border: #414243;
-    --aside-backgound: #141414;
-    --aside-menu-active-background: rgba(255, 255, 255, 0.08);
+    --el-color-primary: #6366f1;
+    --el-color-primary-dark-2: #818cf8;
+    --el-color-primary-light-3: #4f46e5;
+    --el-color-primary-light-5: #4338ca;
+    --el-color-primary-light-7: #312e81;
+    --el-color-primary-light-8: rgba(99, 102, 241, 0.2);
+    --el-color-primary-light-9: rgba(99, 102, 241, 0.14);
+
+    --el-bg-color: #11131a;
+    --el-bg-color-overlay: #181b25;
+    --el-text-color-primary: #f1f5f9;
+    --el-text-color-regular: #cbd5e1;
+    --el-text-color-secondary: #8b95a8;
+    --el-border-color: #252a38 !important;
+    --el-border-color-light: #222634;
+    --el-border-color-lighter: #1d212e;
+    --el-fill-color-light: #1a1e2a;
+    --el-fill-color-lighter: #161923;
+
+    --extra-light-fill: #141721;
+    --settings-page-background: #0e1017;
+    --light-ill: #1c202d;
+    --light-border: #252a38;
+    --aside-backgound: #0d0f15;
+    --aside-text-color: #cbd5e1;
+    --aside-muted-color: #7c8599;
+    --aside-menu-active-background: rgba(99, 102, 241, 0.16);
+    --aside-menu-active-color: #a5b4fc;
+    --aside-menu-hover-background: rgba(255, 255, 255, 0.05);
+    --account-panel-bg: #101219;
     --header-actions-border: inset 0 -1px 0 0 var(--el-border-color-lighter);
-    --loadding-background: rgba(0, 0, 0, 0.3);
-    --dark-border: #636466;
-    --base-fill: #303030;
-    --regular-text-color: #bfbdbc;
-    --light-border-color: #414243;
-    --aside-right-border: 3px 0 5px #0A0A0A;
-    --choose-account-background: #39393A;
-    --email-scroll-content-color: rgba(255, 255, 255, 0.3);
-    --search-hit-background: #8a6a12;
-    --email-hover-background: #1D1E1F;
-    --email-right-click-background: var(--email-hover-background);
+    --loadding-background: rgba(13, 15, 21, 0.65);
+    --dark-border: #33394a;
+    --base-fill: #1f2433;
+    --regular-text-color: #9aa4b8;
+    --light-border-color: #222634;
+    --aside-right-border: none;
+    --choose-account-background: rgba(99, 102, 241, 0.14);
+    --choose-account-border: rgba(129, 140, 248, 0.34);
+    --email-scroll-content-color: #7e879c;
+    --email-unread-background: rgba(99, 102, 241, 0.055);
+    --email-hover-background: #181c28;
+    --email-checked-background: rgba(99, 102, 241, 0.14);
+    --email-right-click-background: rgba(99, 102, 241, 0.18);
+    --search-hit-background: rgba(234, 179, 8, 0.32);
+    --code-tag-bg: rgba(99, 102, 241, 0.18);
+    --code-tag-border: rgba(129, 140, 248, 0.3);
+    --code-tag-color: #a5b4fc;
+    --surface-card: #161923;
+    --surface-subtle: #1a1e2a;
     --login-border: none;
-    --form-desc-color: #8D9095;
-    --login-switch-color: rgb(102, 177, 255);
-    --scrollbar-track-color: #8D9095;
-    --base-border-color: #4C4D4F;
-    --secondary-text-color: #A3A6AD;
-    --message-block-color: rgba(30, 30, 30, 0.2);
-    --el-border-color: #414243 !important;
+    --form-desc-color: #8b95a8;
+    --login-switch-color: #818cf8;
+    --scrollbar-track-color: #3a4154;
+    --base-border-color: #2e3446;
+    --secondary-text-color: #7e879c;
+    --message-block-color: rgba(15, 18, 28, 0.08);
+    --shadow-soft: 0 12px 32px -8px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --shadow-elevated: 0 28px 72px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
 .el-input {
     --el-input-text-color: var(--el-text-color-primary) !important;
+}
+
+.el-button {
+    border-radius: 8px;
+    font-weight: 500;
+}
+
+.el-dialog {
+    border-radius: 14px !important;
+    box-shadow: var(--shadow-elevated) !important;
+    border: 1px solid var(--light-border-color);
+}
+
+.el-dialog__header {
+    padding-bottom: 12px;
+}
+
+.el-dialog__title {
+    font-weight: 600 !important;
+    font-size: 16px !important;
+}
+
+.el-dropdown__popper.el-popper,
+.el-popover.el-popper {
+    border-radius: 12px !important;
+    border-color: var(--light-border-color) !important;
+    box-shadow: var(--shadow-soft) !important;
+}
+
+.el-dropdown-menu {
+    padding: 5px !important;
+    border-radius: 12px !important;
+}
+
+.el-dropdown-menu__item {
+    border-radius: 8px !important;
+    padding: 7px 12px !important;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.el-message-box {
+    border-radius: 14px !important;
+    border: 1px solid var(--light-border-color) !important;
+    box-shadow: var(--shadow-elevated) !important;
+}
+
+.el-checkbox__inner {
+    border-radius: 4px !important;
+}
+
+#nprogress .bar {
+    background: var(--el-color-primary) !important;
+    height: 2px !important;
 }

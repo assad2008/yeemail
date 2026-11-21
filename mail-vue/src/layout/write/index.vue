@@ -3,16 +3,16 @@
     <div class="write-box">
       <div class="title">
         <div class="title-left">
-          <span class="title-text">
-            <Icon icon="hugeicons:quill-write-01" width="28" height="28"/>
+          <span class="title-badge">
+            <Icon icon="hugeicons:quill-write-01" width="18" height="18"/>
           </span>
-          <span class="sender">{{ $t('sender') }}:</span>
+          <span class="sender">{{ $t('sender') }}</span>
           <span class="sender-name">{{ form.name }}</span>
-          <span class="send-email"><{{ form.sendEmail }}></span>
+          <span class="send-email">&lt;{{ form.sendEmail }}&gt;</span>
         </div>
-        <div @click="close" style="cursor: pointer;">
-          <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
-        </div>
+        <button type="button" class="close-btn" @click="close" :aria-label="$t('cancel')">
+          <Icon icon="material-symbols-light:close-rounded" width="20" height="20"/>
+        </button>
       </div>
       <div class="container">
         <div class="address-fields">
@@ -42,7 +42,11 @@
               <div class="address-actions">
                 <button type="button" class="address-toggle" v-if="form.manyType !== 'divide' && !showCc" @click.stop="openCc">CC</button>
                 <button type="button" class="address-toggle" v-if="form.manyType !== 'divide' && !showBcc" @click.stop="openBcc">BCC</button>
-                <Icon icon="fa7-solid:user-plus" width="20" height="20" class="add-contact" @click.stop="openContacts('receive')" />
+                <el-tooltip :content="t('recentContacts')" placement="top" :show-after="400">
+                  <button type="button" class="contact-btn" @click.stop="openContacts('receive')">
+                    <Icon icon="fa7-solid:user-plus" width="16" height="16" class="add-contact" />
+                  </button>
+                </el-tooltip>
               </div>
             </template>
           </el-input-tag>
@@ -70,7 +74,11 @@
             </template>
             <template #suffix>
               <div class="address-actions">
-                <Icon icon="fa7-solid:user-plus" width="20" height="20" class="add-contact" @click.stop="openContacts('cc')" />
+                <el-tooltip :content="t('recentContacts')" placement="top" :show-after="400">
+                  <button type="button" class="contact-btn" @click.stop="openContacts('cc')">
+                    <Icon icon="fa7-solid:user-plus" width="16" height="16" class="add-contact" />
+                  </button>
+                </el-tooltip>
               </div>
             </template>
           </el-input-tag>
@@ -98,43 +106,56 @@
             </template>
             <template #suffix>
               <div class="address-actions">
-                <Icon icon="fa7-solid:user-plus" width="20" height="20" class="add-contact" @click.stop="openContacts('bcc')" />
+                <el-tooltip :content="t('recentContacts')" placement="top" :show-after="400">
+                  <button type="button" class="contact-btn" @click.stop="openContacts('bcc')">
+                    <Icon icon="fa7-solid:user-plus" width="16" height="16" class="add-contact" />
+                  </button>
+                </el-tooltip>
               </div>
             </template>
           </el-input-tag>
         </div>
-        <el-input v-model="form.subject" :placeholder="t('subject')" size="large"  @focus="hideEmptyCcBcc" style="padding-bottom: 4px" />
+        <el-input v-model="form.subject" :placeholder="t('subject')" size="large" class="subject-input" @focus="hideEmptyCcBcc" />
         <tinyEditor :def-value="defValue" ref="editor" @change="change" @focus="focusChange" />
         <div class="button-item">
-          <div class="att-add" @click="chooseFile">
-            <Icon icon="iconamoon:attachment-fill" width="24" height="24"/>
-          </div>
-          <div class="att-clear" @click="clearContent">
-            <Icon icon="icon-park-outline:clear-format" width="24" height="24 "/>
+          <div class="footer-tools">
+            <el-tooltip :content="$t('addAttachment')" placement="top" :show-after="350">
+              <button type="button" class="tool-icon-btn" @click="chooseFile" :aria-label="$t('addAttachment')">
+                <Icon icon="iconamoon:attachment-fill" width="20" height="20"/>
+              </button>
+            </el-tooltip>
+            <el-tooltip :content="$t('clearContent')" placement="top" :show-after="350">
+              <button type="button" class="tool-icon-btn" @click="clearContent" :aria-label="$t('clearContent')">
+                <Icon icon="icon-park-outline:clear-format" width="19" height="19"/>
+              </button>
+            </el-tooltip>
           </div>
           <div class="att-list">
             <div class="att-item" v-for="(item,index) in form.attachments" :key="index">
               <Icon v-bind="getIconByName(item.filename)"/>
-              <span class="att-filename">{{ item.filename }}</span>
+              <span class="att-filename" :title="item.filename">{{ item.filename }}</span>
               <span class="att-size">{{ formatBytes(item.size) }}</span>
-              <Icon style="cursor: pointer;" icon="material-symbols-light:close-rounded" @click="delAtt(index)"
-                    width="22" height="22"/>
+              <button type="button" class="att-del-btn" @click="delAtt(index)">
+                <Icon icon="material-symbols-light:close-rounded" width="16" height="16"/>
+              </button>
             </div>
           </div>
-          <div>
-            <el-dropdown split-button type="primary" trigger="click" @click="sendEmail" @command="selectSendMode">
-              {{ sendButtonLabel }}
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="together">
-                    {{ togetherSendLabel }}
-                  </el-dropdown-item>
-                  <el-dropdown-item command="divide">
-                    {{ separateSendLabel }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+          <div class="send-action">
+            <el-tooltip :content="$t('sendShortcut')" placement="top" :show-after="500">
+              <el-dropdown split-button type="primary" trigger="click" @click="sendEmail" @command="selectSendMode">
+                {{ sendButtonLabel }}
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="together">
+                      {{ togetherSendLabel }}
+                    </el-dropdown-item>
+                    <el-dropdown-item command="divide">
+                      {{ separateSendLabel }}
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </el-tooltip>
           </div>
         </div>
       </div>
@@ -717,8 +738,15 @@ function openDraft(draft) {
 }
 
 const handleKeyDown = (event) => {
+  if (!show.value) return
   if (event.key === 'Escape') {
+    if (showContacts.value || document.querySelector('.el-message-box')) return
     close()
+    return
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault()
+    sendEmail()
   }
 };
 
@@ -807,81 +835,120 @@ function close() {
 <style scoped lang="scss">
 .send {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
+  z-index: 200;
   display: flex;
   align-items: center;
   justify-content: center;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 
   .write-box {
     background: var(--el-bg-color);
-    width: min(1367px, calc(100% - 80px));
-    box-shadow: var(--el-box-shadow-light);
-    border: 1px solid var(--el-border-color-light);
-    transition: var(--el-transition-duration);
-    padding: 15px;
-    border-radius: 8px;
+    width: min(1140px, calc(100% - 64px));
+    box-shadow: var(--shadow-elevated);
+    border: 1px solid var(--light-border-color);
+    padding: 16px 20px;
+    border-radius: 16px;
     display: grid;
     grid-template-rows: auto 1fr;
+    gap: 8px;
     overflow: hidden;
+
     @media (max-width: 1024px) {
       width: 100%;
       height: 100%;
       border-radius: 0;
       border: 0;
-      padding-top: 10px;
+      padding: 12px 14px;
     }
 
     @media (min-width: 1025px) {
-      height: min(800px, calc(100vh - 60px));
+      height: min(780px, calc(100vh - 56px));
     }
 
     .title {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--el-border-color-lighter);
+      gap: 10px;
+
       .title-left {
         align-items: center;
-        display: grid;
-        grid-template-columns: auto auto auto 1fr;
+        display: flex;
+        min-width: 0;
+        gap: 8px;
+        flex: 1;
       }
 
-      .title-text {
+      .title-badge {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        background: var(--el-color-primary-light-9);
+        color: var(--el-color-primary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
       }
 
       .sender {
-        margin-left: 8px;
+        font-size: 13px;
+        color: var(--secondary-text-color);
+        flex-shrink: 0;
       }
 
       .sender-name {
-        margin-left: 8px;
-        font-weight: bold;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--el-text-color-primary);
+        flex-shrink: 0;
       }
 
       .send-email {
-        color: #999896;
-        margin-left: 5px;
+        font-size: 13px;
+        color: var(--secondary-text-color);
         white-space: nowrap;
         text-overflow: ellipsis;
         overflow: hidden;
       }
 
-
-      div {
-        display: flex;
+      .close-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        display: inline-flex;
         align-items: center;
+        justify-content: center;
+        color: var(--regular-text-color);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background-color 0.15s ease, color 0.15s ease;
+
+        &:hover {
+          background: var(--base-fill);
+          color: var(--el-text-color-primary);
+        }
       }
     }
 
     .container {
       height: 100%;
+      min-height: 0;
       display: grid;
       grid-template-rows: auto auto 1fr auto;
-      gap: 5px;
+      gap: 6px;
 
       .address-fields {
         display: grid;
+      }
+
+      .subject-input {
+        padding-bottom: 4px;
       }
 
       :deep(.el-input-tag) {
@@ -890,15 +957,16 @@ function close() {
       }
 
       :deep(.el-input-tag__suffix) {
-        padding-right: 5px;
+        padding-right: 4px;
       }
+
       :deep(.el-input-tag__prefix) {
-        padding-left: 5px;
+        padding-left: 4px;
       }
 
       :deep(.el-input__wrapper) {
-        padding-left: 5px;
-        padding-right: 5px;
+        padding-left: 4px;
+        padding-right: 4px;
       }
 
       :deep(.el-input-tag),
@@ -916,74 +984,139 @@ function close() {
       .address-actions {
         display: flex;
         align-items: center;
-        gap: 8px;
-        margin-right: 3px;
+        gap: 6px;
+        margin-right: 2px;
       }
 
       .address-toggle {
-        border: none;
-        background: transparent;
-        padding: 0;
+        border: 1px solid var(--light-border-color);
+        background: var(--surface-subtle);
+        padding: 3px 8px;
+        border-radius: 6px;
         color: var(--regular-text-color);
-        font-size: 13px;
+        font-size: 11.5px;
         font-weight: 600;
-        line-height: 1;
+        line-height: 1.2;
         cursor: pointer;
+        transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 
         &:hover,
         &:focus {
-          color: var(--regular-text-color);
+          background: var(--el-color-primary-light-9);
+          border-color: var(--el-color-primary-light-7);
+          color: var(--el-color-primary);
+        }
+      }
+
+      .contact-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+
+        &:hover {
+          background: var(--base-fill);
         }
       }
 
       .item-title {
+        font-size: 13px;
+        color: var(--secondary-text-color);
+        font-weight: 500;
       }
 
       .button-item {
         display: grid;
-        grid-template-columns: auto auto 1fr auto;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: 10px;
+        padding-top: 10px;
+        border-top: 1px solid var(--el-border-color-lighter);
 
-        .att-add {
-          cursor: pointer;
+        .footer-tools {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
         }
 
-        .att-clear {
+        .tool-icon-btn {
+          width: 34px;
+          height: 34px;
+          border-radius: 9px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          color: var(--regular-text-color);
           cursor: pointer;
-          margin-left: 10px;
+          transition: background-color 0.15s ease, color 0.15s ease;
+
+          &:hover {
+            background: var(--base-fill);
+            color: var(--el-text-color-primary);
+          }
         }
 
         .att-list {
-          display: grid;
-          gap: 5px;
-          grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-          padding-left: 10px;
-          padding-right: 10px;
-          max-height: 110px;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          max-height: 82px;
           overflow-y: auto;
-          @media (max-width: 450px) {
-            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-          }
 
           .att-item {
-            display: grid;
-            grid-template-columns: auto 1fr auto auto;
-            gap: 5px;
-            height: 32px;
-            font-size: 14px;
-            padding: 4px 5px;
-            background: var(--light-ill);
-            border-radius: 4px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            max-width: 240px;
+            height: 30px;
+            font-size: 12.5px;
+            padding: 0 8px;
+            background: var(--surface-subtle);
+            border: 1px solid var(--el-border-color-lighter);
+            border-radius: 8px;
+
             .att-filename {
               white-space: nowrap;
               text-overflow: ellipsis;
               overflow: hidden;
+              color: var(--el-text-color-primary);
+            }
+
+            .att-size {
+              color: var(--secondary-text-color);
+              font-size: 11.5px;
+              flex-shrink: 0;
+            }
+
+            .att-del-btn {
+              width: 18px;
+              height: 18px;
+              border-radius: 4px;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              color: var(--secondary-text-color);
+              cursor: pointer;
+              flex-shrink: 0;
+
+              &:hover {
+                background: var(--base-fill);
+                color: var(--el-text-color-primary);
+              }
             }
           }
+        }
+
+        .send-action {
+          flex-shrink: 0;
         }
       }
     }
   }
-
 }
 
 .email-row {

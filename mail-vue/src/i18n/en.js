@@ -395,6 +395,22 @@ const en = {
     clientId: 'Client ID',
     clientSecret: 'Client Secret',
     notOwner: 'Base email does not belong to you',
+    refresh: 'Refresh',
+    back: 'Back',
+    selectedCount: '{count} selected',
+    allReceive: 'All mail',
+    allReceiveOn: 'Receiving all mail (click for single address)',
+    allReceiveOff: 'Single address (click to receive all mail)',
+    toggleAccountPanel: 'Toggle mailbox list',
+    toggleSidebar: 'Toggle sidebar',
+    switchTheme: 'Toggle theme',
+    addAttachment: 'Add attachment',
+    clearContent: 'Clear content',
+    copyAddress: 'Copy address',
+    clearSearch: 'Clear search',
+    moreActions: 'More actions',
+    composeShortcut: 'Compose (C)',
+    sendShortcut: 'Ctrl + Enter to send',
 }
 
 export default en

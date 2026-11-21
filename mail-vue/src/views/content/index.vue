@@ -1,70 +1,125 @@
 <template>
   <div class="box">
     <div class="header-actions">
-      <Icon class="icon" icon="material-symbols-light:arrow-back-ios-new" width="20" height="20" @click="handleBack"/>
-      <Icon v-perm="'email:delete'" class="icon" icon="uiw:delete" width="16" height="16" @click="handleDelete"/>
-      <span class="star" v-if="emailStore.contentData.showStar">
-        <Icon class="icon" @click="changeStar" v-if="email.isStar" icon="fluent-color:star-16" width="20" height="20"/>
-        <Icon class="icon" @click="changeStar" v-else icon="solar:star-line-duotone" width="18.5" height="18.5"/>
-      </span>
-      <Icon class="icon" v-if="emailStore.contentData.showReply" v-perm="'email:send'"  @click="openReply" icon="fluent-mdl2:reply" width="19" height="19" />
-      <Icon class="icon" v-if="emailStore.contentData.showReply" v-perm="'email:send'"  @click="openForward" icon="iconoir:arrow-up-right" width="20" height="20" />
+      <div class="actions-left">
+        <el-tooltip :content="`${$t('back')} (Esc)`" placement="bottom" :show-after="400">
+          <button type="button" class="bar-btn back-btn" @click="handleBack">
+            <Icon icon="material-symbols-light:arrow-back-ios-new" width="16" height="16" />
+            <span class="btn-label">{{ $t('back') }}</span>
+          </button>
+        </el-tooltip>
+
+        <span class="bar-divider"></span>
+
+        <el-tooltip v-if="emailStore.contentData.showStar" :content="$t('star')" placement="bottom" :show-after="400">
+          <button type="button" class="bar-icon-btn" @click="changeStar" :aria-label="$t('star')">
+            <Icon v-if="email.isStar" icon="fluent-color:star-16" width="19" height="19"/>
+            <Icon v-else icon="solar:star-line-duotone" width="18" height="18"/>
+          </button>
+        </el-tooltip>
+
+        <el-tooltip v-perm="'email:delete'" :content="$t('delete')" placement="bottom" :show-after="400">
+          <button type="button" class="bar-icon-btn bar-icon-danger" @click="handleDelete" :aria-label="$t('delete')">
+            <Icon icon="uiw:delete" width="15" height="15"/>
+          </button>
+        </el-tooltip>
+      </div>
+
+      <div class="actions-right" v-if="emailStore.contentData.showReply" v-perm="'email:send'">
+        <button type="button" class="pill-action-btn primary-pill" @click="openReply">
+          <Icon icon="fluent-mdl2:reply" width="15" height="15" />
+          <span>{{ $t('reply') }}</span>
+        </button>
+        <button type="button" class="pill-action-btn" @click="openForward">
+          <Icon icon="iconoir:arrow-up-right" width="16" height="16" />
+          <span>{{ $t('forward') }}</span>
+        </button>
+      </div>
     </div>
-    <div></div>
+
     <el-scrollbar class="scrollbar">
       <div class="container">
-        <div class="email-title">
-          {{ email.subject }}
-        </div>
+        <h1 class="email-title">
+          {{ email.subject || `(${$t('noSubject')})` }}
+        </h1>
+
         <div class="content">
           <div class="email-info">
-            <div class="address-meta">
-              <div class="send"><span class="send-source">{{$t('from')}}</span>
-                <div class="send-name" ref="sendNameRef" :class="{ 'is-wrapped': senderWrapped }">
-                  <span class="send-name-title">{{ email.name }}</span>
-                  <span class="send-email"><{{ email.sendEmail }}></span>
-                  <span class="sent-via" v-if="sentViaEmail">
-                    <el-tooltip effect="dark" :content="$t('sentVia', { email: sentViaEmail })">
-                      <span>
-                        <el-tag size="small" disable-transitions>{{ $t('sentViaTag') }}</el-tag>
-                      </span>
-                    </el-tooltip>
-                  </span>
+            <div class="sender-card">
+              <div class="sender-avatar" :style="senderAvatarStyle">
+                {{ senderInitial }}
+              </div>
+              <div class="sender-details">
+                <div class="sender-top">
+                  <div class="send-name" ref="sendNameRef" :class="{ 'is-wrapped': senderWrapped }">
+                    <span class="send-name-title">{{ email.name || email.sendEmail }}</span>
+                    <button
+                      v-if="email.sendEmail"
+                      type="button"
+                      class="send-email"
+                      :title="$t('copyAddress')"
+                      @click="copySenderEmail(email.sendEmail)"
+                    >
+                      &lt;{{ email.sendEmail }}&gt;
+                    </button>
+                    <span class="sent-via" v-if="sentViaEmail">
+                      <el-tooltip effect="dark" :content="$t('sentVia', { email: sentViaEmail })">
+                        <span>
+                          <el-tag size="small" effect="plain" round disable-transitions>{{ $t('sentViaTag') }}</el-tag>
+                        </span>
+                      </el-tooltip>
+                    </span>
+                  </div>
+                  <div class="date">{{ formatDetailDate(email.createTime) }}</div>
+                </div>
+
+                <div class="address-meta">
+                  <div class="receive">
+                    <span class="source">{{ $t('recipient') }}</span>
+                    <span class="receive-email">{{ formateReceive(email.recipient) }}</span>
+                  </div>
+                  <div class="receive" v-if="ccText">
+                    <span class="source">{{ $t('cc') }}</span>
+                    <span class="receive-email">{{ ccText }}</span>
+                  </div>
                 </div>
               </div>
-              <div class="receive"><span class="source">{{$t('recipient')}}</span><span class="receive-email">{{  formateReceive(email.recipient) }}</span></div>
-              <div class="receive" v-if="ccText"><span class="source">{{$t('cc')}}</span><span class="receive-email">{{ ccText }}</span></div>
-              <div class="date">
-                <div>{{ formatDetailDate(email.createTime) }}</div>
-              </div>
             </div>
+
             <el-alert v-if="email.status === 3" :closable="false" :title="toMessage(email.message)" class="email-msg" type="error" show-icon />
             <el-alert v-if="email.status === 4" :closable="false" :title="$t('complained')" class="email-msg" type="warning" show-icon />
             <el-alert v-if="email.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
           </div>
-          <el-scrollbar class="htm-scrollbar" :class="!email.attList?.length ? 'bottom-distance' : ''">
-            <ShadowHtml class="shadow-html" :html="formatImage(email.content)" v-if="email.content" />
-            <pre v-else class="email-text" >{{email.text}}</pre>
-          </el-scrollbar>
+
+          <div class="body-surface" :class="[!email.attList?.length ? 'bottom-distance' : '', email.content ? 'is-html' : 'is-text']">
+            <el-scrollbar class="htm-scrollbar">
+              <ShadowHtml class="shadow-html" :html="formatImage(email.content)" v-if="email.content" />
+              <pre v-else class="email-text">{{ email.text }}</pre>
+            </el-scrollbar>
+          </div>
+
           <div class="att" v-if="email.attList?.length > 0">
             <div class="att-title">
-              <span>{{$t('attachments')}}</span>
-              <span>{{$t('attCount',{total: email.attList.length})}}</span>
+              <span class="att-heading">{{ $t('attachments') }}</span>
+              <span class="att-count">{{ $t('attCount', { total: email.attList.length }) }}</span>
             </div>
             <div class="att-box">
-
               <div class="att-item" v-for="att in email.attList" :key="att.attId">
                 <div class="att-icon" @click="showImage(att.key)">
                   <Icon v-bind="getIconByName(att.filename)" />
                 </div>
-                <div class="att-name" @click="showImage(att.key)">
-                  {{ att.filename }}
+                <div class="att-meta" @click="showImage(att.key)">
+                  <div class="att-name" :title="att.filename">{{ att.filename }}</div>
+                  <div class="att-size">{{ formatBytes(att.size) }}</div>
                 </div>
-                <div class="att-size">{{ formatBytes(att.size) }}</div>
-                <div class="opt-icon att-icon">
-                  <Icon v-if="isImage(att.filename)" icon="hugeicons:view" width="22" height="22" @click="showImage(att.key)"/>
-                  <a :href="cvtR2Url(att.key)" download>
-                    <Icon icon="system-uicons:push-down" width="22" height="22"/>
+                <div class="opt-icon">
+                  <el-tooltip v-if="isImage(att.filename)" :content="$t('preview')" placement="top" :show-after="350">
+                    <button type="button" class="att-opt-btn" @click="showImage(att.key)">
+                      <Icon icon="hugeicons:view" width="18" height="18" />
+                    </button>
+                  </el-tooltip>
+                  <a class="att-opt-btn" :href="cvtR2Url(att.key)" download>
+                    <Icon icon="system-uicons:push-down" width="18" height="18"/>
                   </a>
                 </div>
               </div>
@@ -73,35 +128,37 @@
         </div>
       </div>
     </el-scrollbar>
+
     <el-image-viewer
-        v-if="showPreview"
-        :url-list="srcList"
-        show-progress
-        @close="showPreview = false"
+      v-if="showPreview"
+      :url-list="srcList"
+      show-progress
+      @close="showPreview = false"
     />
   </div>
 </template>
+
 <script setup>
 import ShadowHtml from '@/components/shadow-html/index.vue'
-import {computed, reactive, ref, watch, onMounted, onUnmounted, nextTick} from "vue";
-import {useRouter} from 'vue-router'
-import {ElMessage, ElMessageBox} from 'element-plus'
-import {emailDelete, emailRead} from "@/request/email.js";
-import {Icon} from "@iconify/vue";
-import {useEmailStore} from "@/store/email.js";
-import {useAccountStore} from "@/store/account.js";
-import {formatDetailDate} from "@/utils/day.js";
-import {starAdd, starCancel} from "@/request/star.js";
-import {getExtName, formatBytes} from "@/utils/file-utils.js";
-import {cvtR2Url,toOssDomain} from "@/utils/convert.js";
-import {getIconByName} from "@/utils/icon-utils.js";
-import {useSettingStore} from "@/store/setting.js";
-import {allEmailDelete} from "@/request/all-email.js";
-import {useUiStore} from "@/store/ui.js";
-import {useI18n} from "vue-i18n";
-import {EmailUnreadEnum} from "@/enums/email-enum.js";
-const { t } = useI18n()
+import { computed, reactive, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { emailDelete, emailRead } from "@/request/email.js";
+import { Icon } from "@iconify/vue";
+import { useEmailStore } from "@/store/email.js";
+import { useAccountStore } from "@/store/account.js";
+import { formatDetailDate } from "@/utils/day.js";
+import { starAdd, starCancel } from "@/request/star.js";
+import { getExtName, formatBytes } from "@/utils/file-utils.js";
+import { cvtR2Url, toOssDomain } from "@/utils/convert.js";
+import { getIconByName } from "@/utils/icon-utils.js";
+import { useSettingStore } from "@/store/setting.js";
+import { allEmailDelete } from "@/request/all-email.js";
+import { useUiStore } from "@/store/ui.js";
+import { useI18n } from "vue-i18n";
+import { EmailUnreadEnum } from "@/enums/email-enum.js";
 
+const { t } = useI18n()
 const uiStore = useUiStore();
 const settingStore = useSettingStore();
 const accountStore = useAccountStore();
@@ -114,7 +171,6 @@ let senderResizeObserver = null
 const showPreview = ref(false)
 const srcList = reactive([])
 
-
 const email = computed(() => emailStore.contentData.email || {
   emailId: 0,
   attList: [],
@@ -124,6 +180,33 @@ const email = computed(() => emailStore.contentData.email || {
 })
 
 const ccText = computed(() => formateReceive(email.value.cc))
+
+const senderInitial = computed(() => {
+  const source = (email.value.name || email.value.sendEmail || '?').trim()
+  return source[0]?.toUpperCase() || '?'
+})
+
+const avatarPalettes = [
+  { bg: 'rgba(79, 70, 229, 0.14)', fg: '#4f46e5' },
+  { bg: 'rgba(14, 165, 233, 0.14)', fg: '#0284c7' },
+  { bg: 'rgba(16, 185, 129, 0.14)', fg: '#059669' },
+  { bg: 'rgba(139, 92, 246, 0.14)', fg: '#7c3aed' },
+  { bg: 'rgba(245, 158, 11, 0.16)', fg: '#d97706' },
+  { bg: 'rgba(236, 72, 153, 0.14)', fg: '#db2777' },
+]
+
+const senderAvatarStyle = computed(() => {
+  const key = String(email.value.sendEmail || email.value.name || '')
+  let hash = 0
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0
+  }
+  const palette = avatarPalettes[hash % avatarPalettes.length]
+  return {
+    background: palette.bg,
+    color: palette.fg,
+  }
+})
 
 const sentViaEmail = computed(() => {
   const raw = String(email.value.senderEmail || '').trim()
@@ -139,6 +222,23 @@ watch(() => accountStore.currentAccountId, () => {
 })
 
 let readRequesting = false
+
+async function copySenderEmail(addr) {
+  try {
+    await navigator.clipboard.writeText(addr)
+    ElMessage({
+      message: t('copySuccessMsg'),
+      type: 'success',
+      plain: true,
+    })
+  } catch (err) {
+    ElMessage({
+      message: t('copyFailMsg'),
+      type: 'error',
+      plain: true,
+    })
+  }
+}
 
 function contentWidth(el) {
   const range = document.createRange()
@@ -164,13 +264,11 @@ function updateSenderWrap() {
   senderWrapped.value = need > root.clientWidth + 0.5
 }
 
-
 function tryMarkRead() {
   if (!emailStore.contentData.showUnread || readRequesting) return
   const current = email.value
   if (!current?.emailId || current.unread !== EmailUnreadEnum.UNREAD) return
 
-  // 等详情数据就绪（detailMap 已写入，或正文已有内容）再标已读
   const full = emailStore.detailMap[current.emailId]
   const detailReady = !!full || !!(current.content || current.text)
   if (!detailReady) return
@@ -236,13 +334,13 @@ function openForward() {
 }
 
 function toMessage(message) {
-  return  message ? JSON.parse(message).message : '';
+  return message ? JSON.parse(message).message : '';
 }
 
 function formatImage(content) {
   content = content || '';
   const domain = settingStore.settings.r2Domain;
-  return  content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
+  return content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
 }
 
 function showImage(key) {
@@ -254,7 +352,7 @@ function showImage(key) {
 }
 
 function isImage(filename) {
-  return ['png', 'jpg', 'jpeg', 'bmp', 'gif','jfif'].includes(getExtName(filename))
+  return ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'jfif'].includes(getExtName(filename))
 }
 
 function formateReceive(recipient) {
@@ -308,8 +406,7 @@ const handleDelete = () => {
         })
         emailStore.deleteIds = [email.value.emailId]
       })
-    } else  {
-
+    } else {
       allEmailDelete(email.value.emailId).then(() => {
         ElMessage({
           message: t('delSuccessMsg'),
@@ -324,240 +421,436 @@ const handleDelete = () => {
   })
 }
 </script>
+
 <style scoped lang="scss">
 .box {
   height: 100%;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--el-bg-color);
 }
 
 .header-actions {
-  padding: 9px 15px 9px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0 16px;
   display: flex;
   align-items: center;
-  gap: 20px;
+  justify-content: space-between;
+  gap: 12px;
   box-shadow: var(--header-actions-border);
-  font-size: 18px;
-  .star {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 21px;
-  }
-  .icon {
-    cursor: pointer;
+  background: var(--el-bg-color);
+
+  @media (max-width: 767px) {
+    padding: 0 10px;
   }
 }
 
+.actions-left,
+.actions-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bar-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--light-border-color);
+  margin: 0 2px;
+}
+
+.bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px 0 7px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--regular-text-color);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--base-fill);
+    color: var(--el-text-color-primary);
+  }
+
+  .btn-label {
+    @media (max-width: 640px) {
+      display: none;
+    }
+  }
+}
+
+.bar-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--regular-text-color);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--base-fill);
+    color: var(--el-text-color-primary);
+  }
+
+  &.bar-icon-danger:hover {
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+  }
+}
+
+.pill-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--light-border-color);
+  background: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--surface-subtle);
+    border-color: var(--dark-border);
+  }
+
+  &.primary-pill {
+    background: var(--el-color-primary-light-9);
+    border-color: transparent;
+    color: var(--el-color-primary);
+
+    &:hover {
+      background: var(--el-color-primary-light-8);
+    }
+  }
+
+  @media (max-width: 540px) {
+    padding: 0 9px;
+    span {
+      display: none;
+    }
+  }
+}
 
 .scrollbar {
-  height: calc(100% - 38px);
+  flex: 1;
+  min-height: 0;
   width: 100%;
 }
 
 .container {
+  max-width: 960px;
+  margin: 0 auto;
   font-size: 14px;
-  padding-left: 20px;
-  padding-right: 20px;
-  padding-top: 10px;
+  padding: 24px 28px 36px;
+
   @media (max-width: 1023px) {
-    padding-left: 15px;
-    padding-right: 15px;
+    padding: 16px 16px 28px;
   }
 
   .email-title {
-    font-size: 20px;
-    font-weight: bold;
-    margin-bottom: 10px;
-  }
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.35;
+    letter-spacing: -0.015em;
+    color: var(--el-text-color-primary);
+    margin: 0 0 18px;
+    word-break: break-word;
 
-  .htm-scrollbar {
+    @media (max-width: 767px) {
+      font-size: 18px;
+      margin-bottom: 14px;
+    }
   }
 
   .content {
     display: flex;
     flex-direction: column;
+  }
 
-    .att {
-      margin-top: 30px;
-      margin-bottom: 30px;
-      border: 1px solid var(--light-border-color);
-      padding: 14px;
-      border-radius: 6px;
-      width: fit-content;
-      .att-box {
-        min-width: min(410px,calc(100vw - 60px));
-        max-width: 600px;
-        display: grid;
-        gap: 12px;
-        grid-template-rows: 1fr;
+  .email-info {
+    margin-bottom: 20px;
+
+    .sender-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 13px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--el-border-color-lighter);
+    }
+
+    .sender-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .sender-details {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sender-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+
+      @media (max-width: 640px) {
+        flex-direction: column;
+        gap: 3px;
+      }
+    }
+
+    .send-name {
+      min-width: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      column-gap: 6px;
+      row-gap: 2px;
+
+      .send-name-title {
+        font-size: 14.5px;
+        font-weight: 600;
+        color: var(--el-text-color-primary);
       }
 
-      .att-title {
-        margin-bottom: 8px;
-        display: flex;
-        justify-content: space-between;
-        span:first-child {
-          font-weight: bold;
-        }
-      }
-
-      .att-item {
+      .send-email {
+        font-size: 13px;
+        color: var(--secondary-text-color);
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        text-align: left;
         cursor: pointer;
-        div {
-          align-self: center;
-        }
-        background: var(--light-ill);
-        padding: 5px 7px;
-        border-radius: 4px;
-        align-self: start;
-        display: grid;
-        grid-template-columns: auto 1fr auto auto;
-        .att-icon {
-          display: grid;
-        }
+        transition: color 0.15s ease;
 
-        .att-size {
-          color: var(--secondary-text-color);
+        &:hover {
+          color: var(--el-color-primary);
         }
+      }
 
-        .att-name {
-          margin-left: 8px;
-          margin-right: 8px;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          word-break: break-all;
-        }
-
-        .att-image {
-          width: 60px;
-          height: 60px;
-          object-fit: contain;
-        }
-
-        .opt-icon {
-          padding-left: 10px;
-          color: var(--secondary-text-color);
-          align-items: center;
-          display: flex;
-          gap: 8px;
-          cursor: pointer;
-          a {
-            color: var(--secondary-text-color);
-            align-items: center;
-            display: flex;
-          }
+      &.is-wrapped {
+        .send-name-title { order: 1; }
+        .sent-via { order: 2; }
+        .send-email {
+          order: 3;
+          flex-basis: 100%;
         }
       }
     }
 
-    .email-info {
+    .date {
+      font-size: 12.5px;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+      padding-top: 2px;
+    }
 
-      border-bottom: 1px solid var(--light-border-color);
-      margin-bottom: 20px;
-      padding-bottom: 8px;
-      @media (max-width: 1024px) {
-        margin-bottom: 15px;
-      }
-      .date {
-        color: var(--regular-text-color);
-        margin-bottom: 6px;
-      }
+    .address-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 12.5px;
+    }
 
-      .email-msg {
-        max-width: 400px;
-        width: fit-content;
-        margin-bottom: 15px;
-      }
+    .receive {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
 
-      .address-meta {
-        display: grid;
-        grid-template-columns: max-content minmax(0, 1fr);
-        column-gap: 10px;
-        row-gap: 6px;
-        align-items: baseline;
-      }
-
-      .send,
-      .receive {
-        display: contents;
-      }
-
-      .send {
-        .send-name {
-          color: var(--regular-text-color);
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          column-gap: 6px;
-
-          .send-email {
-            max-width: 100%;
-            overflow-wrap: anywhere;
-          }
-
-          &.is-wrapped {
-            .send-name-title {
-              order: 1;
-            }
-
-            .sent-via {
-              order: 2;
-            }
-
-            .send-email {
-              order: 3;
-              flex-basis: 100%;
-            }
-          }
-        }
-      }
-
-      .receive {
-        .receive-email {
-          max-width: 700px;
-          word-break: break-word;
-        }
-        span:nth-child(2) {
-          color: var(--regular-text-color);
-        }
-      }
-
-      .date {
-        grid-column: 1 / -1;
-      }
-
-      .send-source,
       .source {
         white-space: nowrap;
-        font-weight: bold;
-        text-align: left;
+        color: var(--secondary-text-color);
+        font-weight: 500;
+        flex-shrink: 0;
+      }
+
+      .receive-email {
+        color: var(--regular-text-color);
+        word-break: break-word;
+      }
+    }
+
+    .email-msg {
+      max-width: 480px;
+      width: fit-content;
+      margin-top: 12px;
+      border-radius: 10px;
+    }
+  }
+
+  .body-surface {
+    border-radius: 12px;
+    border: 1px solid var(--el-border-color-lighter);
+    overflow: hidden;
+
+    &.is-html {
+      background: #ffffff;
+      padding: 18px 20px;
+
+      @media (max-width: 767px) {
+        padding: 12px;
+      }
+    }
+
+    &.is-text {
+      background: var(--el-bg-color);
+      padding: 20px 22px;
+
+      @media (max-width: 767px) {
+        padding: 14px;
+      }
+    }
+  }
+
+  .att {
+    margin-top: 24px;
+    border: 1px solid var(--light-border-color);
+    background: var(--surface-subtle);
+    padding: 16px;
+    border-radius: 12px;
+
+    .att-title {
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+
+      .att-heading {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--el-text-color-primary);
+      }
+
+      .att-count {
+        font-size: 12px;
+        color: var(--secondary-text-color);
+      }
+    }
+
+    .att-box {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+    }
+
+    .att-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-card);
+      border: 1px solid var(--el-border-color-lighter);
+      cursor: pointer;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+      &:hover {
+        border-color: var(--light-border);
+      }
+
+      .att-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .att-meta {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .att-name {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--el-text-color-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .att-size {
+        font-size: 11.5px;
+        color: var(--secondary-text-color);
+        margin-top: 1px;
+      }
+
+      .opt-icon {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+
+      .att-opt-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--regular-text-color);
+        cursor: pointer;
+        text-decoration: none;
+        transition: background-color 0.15s ease, color 0.15s ease;
+
+        &:hover {
+          background: var(--base-fill);
+          color: var(--el-color-primary);
+        }
       }
     }
   }
 }
 
-.shadow-html::after  {
+.shadow-html::after {
   content: "";
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--message-block-color); /* 半透明黑色蒙层 */
-  pointer-events: none; /* 不影响点击 */
+  inset: 0;
+  background: var(--message-block-color);
+  pointer-events: none;
 }
 
 .email-text {
   font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--el-text-color-primary);
   white-space: pre-wrap;
   word-break: break-word;
   margin: 0;
 }
 
 .bottom-distance {
-  margin-bottom: 30px;
+  margin-bottom: 12px;
 }
-
-
 </style>

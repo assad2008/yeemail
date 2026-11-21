@@ -6,13 +6,13 @@
       <Aside />
     </el-aside>
     <div
-        :class="(uiStore.asideShow && isMobile)? 'overlay-show':'overlay-hide'"
+        :class="(uiStore.asideShow && isMobile) ? 'overlay-show' : 'overlay-hide'"
         @click="uiStore.asideShow = false"
     ></div>
     <el-container class="main-container">
       <el-main>
         <el-header>
-            <Header />
+          <Header />
         </el-header>
         <Main />
       </el-main>
@@ -26,7 +26,8 @@ import Aside from '@/layout/aside/index.vue'
 import Header from '@/layout/header/index.vue'
 import Main from '@/layout/main/index.vue'
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-import {useUiStore} from "@/store/ui.js";
+import { useUiStore } from "@/store/ui.js";
+import { hasPerm } from "@/perm/perm.js";
 import writer from '@/layout/write/index.vue'
 
 const uiStore = useUiStore();
@@ -37,15 +38,34 @@ const handleResize = () => {
   uiStore.asideShow = window.innerWidth > 1024;
 }
 
+const handleGlobalKeydown = (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return
+  if (event.key.toLowerCase() !== 'c') return
+  const target = event.target
+  if (
+    target instanceof HTMLElement &&
+    (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+  ) {
+    return
+  }
+  if (document.querySelector('.el-overlay, .search-panel-shell')) return
+  const writeBox = document.querySelector('.write-box')
+  if (writeBox && writeBox.offsetParent !== null) return
+  if (!hasPerm('email:send')) return
+  event.preventDefault()
+  uiStore.writerRef?.open?.()
+}
+
 onMounted(() => {
   uiStore.writerRef = writerRef
-
   window.addEventListener('resize', handleResize)
+  window.addEventListener('keydown', handleGlobalKeydown)
   handleResize()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  window.removeEventListener('keydown', handleGlobalKeydown)
 })
 </script>
 
@@ -56,28 +76,27 @@ onBeforeUnmount(() => {
   height: 100%;
   z-index: 100;
   transform: translateX(-100%);
-  transition: all 100ms ease;
+  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .aside-show {
-  -webkit-box-shadow: var(--aside-right-border);
-  box-shadow: var(--aside-right-border);
   transform: translateX(0);
-  transition: all 100ms ease;
+  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
   z-index: 101;
-  @media (max-width: 1025px) {
+  @media (max-width: 1024px) {
     position: fixed;
     top: 0;
     left: 0;
     z-index: 101;
     height: 100%;
-    background: var(--el-bg-color);
+    background: var(--aside-backgound);
+    box-shadow: var(--shadow-elevated);
   }
 }
 
 .el-aside {
   width: auto;
-  transition: all 100ms ease;
+  overflow: visible;
 }
 
 .layout {
@@ -87,25 +106,29 @@ onBeforeUnmount(() => {
   top: 0;
   left: 0;
   overflow: hidden;
+  background: var(--el-bg-color);
 }
 
 .main-container {
   min-height: 100%;
+  min-width: 0;
   background: var(--el-bg-color);
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
 }
 
 .el-main {
   padding: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 .el-header {
+  height: 56px;
   background: var(--el-bg-color);
-  border-bottom: solid 1px var(--el-border-color);
-  padding: 0 0 0 0;
+  border-bottom: 1px solid var(--light-border-color);
+  padding: 0;
   @media (max-width: 767px) {
-    height: 50px;
+    height: 52px;
   }
 }
 
@@ -115,14 +138,17 @@ onBeforeUnmount(() => {
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(15, 23, 42, 0.4);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
   z-index: 99;
-  transition: all 0.3s;
+  transition: opacity 220ms ease;
 }
 
 .overlay-hide {
-  display: flex;
+  position: fixed;
   pointer-events: none;
   opacity: 0;
+  transition: opacity 220ms ease;
 }
 </style>

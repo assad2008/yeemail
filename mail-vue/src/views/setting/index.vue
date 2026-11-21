@@ -1,95 +1,107 @@
 <template>
   <div class="settings-page">
     <el-scrollbar height="100%">
-  <div class="box">
-    <div class="container">
-      <div class="title">{{$t('profile')}}</div>
-      <div class="item setting-row">
-        <div>{{$t('username')}}</div>
-        <div>
-          <span v-if="setNameShow" class="edit-name-input">
-            <el-input v-model="accountName"  ></el-input>
-            <span class="edit-name" @click="setName">
-             {{$t('save')}}
-            </span>
-          </span>
-          <span v-else class="user-name">
-            <span >{{ userStore.user.name }}</span>
-            <span class="edit-name" @click="showSetName">
-             {{$t('change')}}
-            </span>
-          </span>
-        </div>
+      <div class="box">
+        <section class="setting-card">
+          <div class="card-title">{{ $t('profile') }}</div>
+          <div class="card-rows">
+            <div class="setting-row">
+              <div class="row-label">{{ $t('username') }}</div>
+              <div class="row-value">
+                <div v-if="setNameShow" class="edit-name-input">
+                  <el-input v-model="accountName" size="default" @keyup.enter="setName" />
+                  <el-button type="primary" size="small" @click="setName">{{ $t('save') }}</el-button>
+                  <el-button size="small" @click="setNameShow = false">{{ $t('cancel') }}</el-button>
+                </div>
+                <div v-else class="user-name">
+                  <span class="name-text">{{ userStore.user.name }}</span>
+                  <button type="button" class="link-btn" @click="showSetName">{{ $t('change') }}</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="row-label">{{ $t('emailAccount') }}</div>
+              <div class="row-value">
+                <button type="button" class="email-copy-btn" :title="$t('copyAddress')" @click="copyEmail">
+                  <span>{{ userStore.user.email }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="row-label">{{ $t('password') }}</div>
+              <div class="row-value">
+                <el-button type="primary" plain @click="pwdShow = true">{{ $t('changePwdBtn') }}</el-button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="setting-card">
+          <div class="card-title">{{ $t('themeStyle') }} &amp; {{ $t('language') }}</div>
+          <div class="card-rows">
+            <div class="setting-row">
+              <div class="row-label">{{ $t('preferredLanguage') }}</div>
+              <div class="row-value">
+                <el-select
+                  :model-value="langSelect"
+                  class="language-select"
+                  placeholder="Select"
+                  @change="changeLang"
+                >
+                  <el-option label="中文" value="zh" @pointerdown.prevent.stop="changeLang('zh')"/>
+                  <el-option label="English" value="en" @pointerdown.prevent.stop="changeLang('en')"/>
+                </el-select>
+              </div>
+            </div>
+
+            <div class="setting-row row-align-top">
+              <div class="row-label" id="theme-label">{{ $t('themeStyle') }}</div>
+              <div class="row-value">
+                <ThemeSelector />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="row-label">{{ $t('noticeTitle') }}</div>
+              <div class="row-value">
+                <el-button @click="uiStore.showNotice()">{{ $t('viewNotice') }}</el-button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="setting-card danger-card" v-perm="'my:delete'">
+          <div class="card-title danger-title">{{ $t('deleteUser') }}</div>
+          <div class="danger-body">
+            <p class="danger-desc">{{ $t('delAccountMsg') }}</p>
+            <el-button type="danger" plain @click="deleteConfirm">{{ $t('deleteUserBtn') }}</el-button>
+          </div>
+        </section>
+
+        <el-dialog v-model="pwdShow" :title="$t('changePassword')" width="360">
+          <div class="update-pwd">
+            <el-input type="password" show-password :placeholder="$t('newPassword')" v-model="form.password" autocomplete="off" @keyup.enter="submitPwd"/>
+            <el-input type="password" show-password :placeholder="$t('confirmPassword')" v-model="form.newPwd" autocomplete="off" @keyup.enter="submitPwd"/>
+            <el-button type="primary" :loading="setPwdLoading" @click="submitPwd">{{ $t('save') }}</el-button>
+          </div>
+        </el-dialog>
       </div>
-      <div class="item setting-row">
-        <div>{{$t('emailAccount')}}</div>
-        <div>{{ userStore.user.email }}</div>
-      </div>
-      <div class="item setting-row">
-        <div>{{$t('password')}}</div>
-        <div>
-          <el-button type="primary" @click="pwdShow = true">{{$t('changePwdBtn')}}</el-button>
-        </div>
-      </div>
-    </div>
-    <div class="language">
-      <div class="title">{{$t('language')}}</div>
-      <div class="language-row setting-row">
-        <div>{{$t('preferredLanguage')}}</div>
-        <el-select
-            :model-value="langSelect"
-            class="language-select"
-            placeholder="Select"
-            @change="changeLang"
-        >
-          <el-option label="中文" value="zh" @pointerdown.prevent.stop="changeLang('zh')"/>
-          <el-option label="English" value="en" @pointerdown.prevent.stop="changeLang('en')"/>
-        </el-select>
-      </div>
-    </div>
-    <div class="preference-item">
-      <div class="title" id="theme-label">{{$t('themeStyle')}}</div>
-      <ThemeSelector/>
-    </div>
-    <div class="preference-item">
-      <div class="title">{{$t('noticeTitle')}}</div>
-      <div class="language-row setting-row">
-        <div>{{$t('noticeInfo')}}</div>
-        <div>
-          <el-button @click="uiStore.showNotice()">{{$t('viewNotice')}}</el-button>
-        </div>
-      </div>
-    </div>
-    <div class="del-email" v-perm="'my:delete'">
-      <div class="title">{{$t('deleteUser')}}</div>
-      <div style="color: var(--regular-text-color);">
-        {{$t('delAccountMsg')}}
-      </div>
-      <div>
-        <el-button type="primary" @click="deleteConfirm">{{$t('deleteUserBtn')}}</el-button>
-      </div>
-    </div>
-    <el-dialog v-model="pwdShow" :title="$t('changePassword')" width="340">
-      <div class="update-pwd">
-        <el-input type="password" :placeholder="$t('newPassword')" v-model="form.password" autocomplete="off" @keyup.enter="submitPwd"/>
-        <el-input type="password" :placeholder="$t('confirmPassword')" v-model="form.newPwd" autocomplete="off" @keyup.enter="submitPwd"/>
-        <el-button type="primary" :loading="setPwdLoading" @click="submitPwd">{{$t('save')}}</el-button>
-      </div>
-    </el-dialog>
-  </div>
     </el-scrollbar>
   </div>
 </template>
+
 <script setup>
-import {reactive, ref, defineOptions} from 'vue'
-import {resetPassword, userDelete} from "@/request/my.js";
-import {useUserStore} from "@/store/user.js";
+import { reactive, ref, defineOptions } from 'vue'
+import { resetPassword, userDelete } from "@/request/my.js";
+import { useUserStore } from "@/store/user.js";
 import router from "@/router/index.js";
-import {accountSetName} from "@/request/account.js";
-import {useAccountStore} from "@/store/account.js";
-import {useI18n} from "vue-i18n";
-import {useSettingStore} from "@/store/setting.js";
-import {useUiStore} from "@/store/ui.js";
+import { accountSetName } from "@/request/account.js";
+import { useAccountStore } from "@/store/account.js";
+import { useI18n } from "vue-i18n";
+import { useSettingStore } from "@/store/setting.js";
+import { useUiStore } from "@/store/ui.js";
 import ThemeSelector from "@/components/theme-selector/index.vue";
 
 const { t } = useI18n()
@@ -106,13 +118,29 @@ defineOptions({
   name: 'setting'
 })
 
+async function copyEmail() {
+  try {
+    await navigator.clipboard.writeText(userStore.user.email)
+    ElMessage({
+      message: t('copySuccessMsg'),
+      type: 'success',
+      plain: true,
+    })
+  } catch (err) {
+    ElMessage({
+      message: t('copyFailMsg'),
+      type: 'error',
+      plain: true,
+    })
+  }
+}
+
 function showSetName() {
   accountName.value = userStore.user.name
   setNameShow.value = true
 }
 
 function setName() {
-
   if (!accountName.value) {
     ElMessage({
       message: t('emptyUserNameMsg'),
@@ -131,7 +159,7 @@ function setName() {
 
   userStore.user.name = accountName.value
 
-  accountSetName(userStore.user.account.accountId,name).then(() => {
+  accountSetName(userStore.user.account.accountId, name).then(() => {
     ElMessage({
       message: t('saveSuccessMsg'),
       type: 'success',
@@ -139,7 +167,6 @@ function setName() {
     })
 
     accountStore.changeUserAccountName = name
-
   }).catch(() => {
     userStore.user.name = name
   })
@@ -152,7 +179,7 @@ function changeLang(lang) {
   } catch (e) {
     setting = {}
   }
-  localStorage.setItem('setting', JSON.stringify({...setting, lang}))
+  localStorage.setItem('setting', JSON.stringify({ ...setting, lang }))
   window.location.reload()
 }
 
@@ -180,9 +207,7 @@ const deleteConfirm = () => {
   })
 }
 
-
 function submitPwd() {
-
   if (setPwdLoading.value) return
 
   if (!form.password) {
@@ -226,121 +251,177 @@ function submitPwd() {
   }).catch(() => {
     setPwdLoading.value = false
   })
-
 }
-
 </script>
+
 <style scoped lang="scss">
 .settings-page {
   height: 100%;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  background: var(--settings-page-background);
 }
 
 .box {
-  padding: 40px 40px;
+  max-width: 740px;
+  margin: 0 auto;
+  padding: 28px 24px 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 
   @media (max-width: 767px) {
-    padding: 30px 30px;
+    padding: 18px 14px 32px;
+  }
+}
+
+.setting-card {
+  background: var(--surface-card);
+  border: 1px solid var(--light-border-color);
+  border-radius: 14px;
+  padding: 20px 22px;
+
+  @media (max-width: 767px) {
+    padding: 16px;
   }
 
-  .update-pwd {
+  .card-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+    margin-bottom: 16px;
+  }
+
+  .card-rows {
     display: flex;
     flex-direction: column;
-    gap: 15px;
-  }
-
-  .title {
-    font-size: 18px;
-    font-weight: bold;
-  }
-
-  .container {
-    font-size: 14px;
-    display: grid;
-    gap: 20px;
-    margin-bottom: 40px;
-
-    .item {
-      position: relative;
-      .user-name {
-        display: grid;
-        grid-template-columns: minmax(0, auto) max-content;
-        justify-content: start;
-        align-items: center;
-        span:first-child {
-          min-width: 0;
-          overflow: hidden;
-          white-space: nowrap;
-          text-overflow: ellipsis;
-        }
-      }
-
-      .edit-name-input {
-        position: absolute;
-        bottom: -6px;
-        .el-input {
-          width: min(200px,calc(100vw - 222px));
-        }
-      }
-
-      .edit-name {
-        color: #4dabff;
-        padding-left: 10px;
-        white-space: nowrap;
-        cursor: pointer;
-      }
-
-    }
-  }
-
-  .preference-item,
-  .language {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    margin-bottom: 40px;
-    align-items: flex-start;
-
   }
 
   .setting-row {
-    width: 100%;
     display: grid;
-    grid-template-columns: 120px 220px;
+    grid-template-columns: 140px minmax(0, 1fr);
     align-items: center;
-    column-gap: 110px;
+    column-gap: 24px;
+    padding: 14px 0;
+    border-top: 1px solid var(--el-border-color-lighter);
     font-size: 14px;
 
-    > div:first-child {
-      font-weight: bold;
-      min-width: 0;
-      text-align: left;
+    &:first-child {
+      border-top: 0;
+      padding-top: 4px;
     }
 
-    > div:last-child {
-      min-width: 0;
-      overflow: hidden;
-      text-align: left;
+    &:last-child {
+      padding-bottom: 2px;
     }
 
-    @media (max-width: 767px) {
-      grid-template-columns: 120px minmax(0, 1fr);
-      column-gap: 24px;
+    &.row-align-top {
+      align-items: start;
+
+      .row-label {
+        padding-top: 6px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      grid-template-columns: 1fr;
+      row-gap: 8px;
     }
   }
 
-  .language-select {
-    width: 110px;
-    max-width: 100%;
+  .row-label {
+    color: var(--regular-text-color);
+    font-weight: 500;
+    font-size: 13.5px;
   }
 
-  .del-email {
-    font-size: 14px;
+  .row-value {
+    min-width: 0;
+    color: var(--el-text-color-primary);
+  }
+}
+
+.user-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+
+  .name-text {
+    font-weight: 500;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+.link-btn {
+  color: var(--el-color-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.edit-name-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+
+  .el-input {
+    width: min(220px, 100%);
+  }
+}
+
+.email-copy-btn {
+  padding: 0;
+  font-size: 14px;
+  color: var(--el-text-color-primary);
+  cursor: pointer;
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--el-color-primary);
+  }
+}
+
+.language-select {
+  width: 140px;
+  max-width: 100%;
+}
+
+.danger-card {
+  border-color: rgba(239, 68, 68, 0.24);
+
+  .danger-title {
+    color: #ef4444;
+    margin-bottom: 10px;
+  }
+
+  .danger-body {
     display: flex;
-    flex-direction: column;
-    gap: 20px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
   }
+
+  .danger-desc {
+    color: var(--regular-text-color);
+    font-size: 13.5px;
+    margin: 0;
+  }
+}
+
+.update-pwd {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 </style>

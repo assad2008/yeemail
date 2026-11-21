@@ -110,33 +110,37 @@ const handleResize = () => {
     border: 0;
     height: 100%;
     width: 100%;
-    background: #000000;
-    opacity: 0.6;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
     z-index: 10;
-    transition: all 300ms;
+    transition: opacity 220ms ease;
   }
 }
 
 .block-hide {
   position: fixed;
   pointer-events: none;
-  transition: all 300ms;
+  opacity: 0;
+  transition: opacity 220ms ease;
 }
 
 .show {
-  transition: all 100ms;
+  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease;
   @media (max-width: 767px) {
     position: fixed;
     z-index: 100;
     width: 260px;
+    box-shadow: var(--shadow-elevated);
   }
 }
 
 .hide {
-  transition: all 100ms;
+  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease;
   position: fixed;
   transform: translateX(-100%);
   opacity: 0;
+  pointer-events: none;
   @media (max-width: 1024px) {
     width: 260px;
     z-index: 100;
@@ -146,22 +150,30 @@ const handleResize = () => {
 
 .main-box-show {
   display: grid;
-  grid-template-columns: 260px  1fr;
-  height: calc(100% - 60px);
+  grid-template-columns: 248px minmax(0, 1fr);
+  height: calc(100% - 56px);
+  position: relative;
   @media (max-width: 767px) {
     grid-template-columns: 1fr;
+    height: calc(100% - 52px);
   }
 }
 
 .main-box-hide {
   display: grid;
-  grid-template-columns: 1fr;
-  height: calc(100% - 60px);
+  grid-template-columns: minmax(0, 1fr);
+  height: calc(100% - 56px);
+  position: relative;
+  @media (max-width: 767px) {
+    height: calc(100% - 52px);
+  }
 }
 
 
 .main-view {
   background: var(--el-bg-color);
+  min-width: 0;
+  min-height: 0;
 }
 
 

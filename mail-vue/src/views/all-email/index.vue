@@ -20,7 +20,11 @@
 
     >
       <template #first>
-        <Icon class="icon" icon="fluent:broom-sparkle-16-regular" width="22" height="22" @click="openBathDelete"/>
+        <el-tooltip :content="$t('clearEmail')" placement="bottom" :show-after="400">
+          <button type="button" class="broom-btn" @click="openBathDelete" :aria-label="$t('clearEmail')">
+            <Icon icon="fluent:broom-sparkle-16-regular" width="18" height="18" />
+          </button>
+        </el-tooltip>
       </template>
     </emailScroll>
     <el-dialog v-model="showBathDelete" :title="$t('clearEmail')" width="335"
@@ -346,5 +350,22 @@ async function pullLatest() {
 
 .icon {
   cursor: pointer;
+}
+
+.broom-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--regular-text-color);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--base-fill);
+    color: var(--el-text-color-primary);
+  }
 }
 </style>
