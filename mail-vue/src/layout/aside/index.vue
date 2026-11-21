@@ -1,147 +1,174 @@
 <template>
-  <aside class="aside-shell">
-    <div class="brand-header" :class="{ 'title-display': titleUsesDisplayFont }">
-      <img class="logo" :src="logoUrl" alt="" />
-      <div class="brand-title" :title="settingStore.settings.title">{{ settingStore.settings.title }}</div>
-    </div>
+  <aside class="aside-shell" :class="{ 'is-collapsed': collapsed }">
+    <el-tooltip :disabled="!collapsed" :content="settingStore.settings.title" placement="right" :show-after="200">
+      <div class="brand-header" :class="{ 'title-display': titleUsesDisplayFont }">
+        <img class="logo" :src="logoUrl" alt="" />
+        <div v-if="!collapsed" class="brand-title" :title="settingStore.settings.title">{{ settingStore.settings.title }}</div>
+      </div>
+    </el-tooltip>
 
     <div class="compose-wrap" v-perm="'email:send'">
-      <el-tooltip :content="$t('composeShortcut')" placement="right" :show-after="500">
-        <button class="compose-bar" type="button" @click="openCompose">
+      <el-tooltip :content="$t('composeShortcut')" placement="right" :show-after="collapsed ? 150 : 500">
+        <button class="compose-bar" type="button" @click="openCompose" :aria-label="$t('compose')">
           <Icon icon="hugeicons:quill-write-01" width="18" height="18" />
-          <span class="compose-label">{{ $t('compose') }}</span>
-          <kbd class="shortcut-kbd">C</kbd>
+          <span v-if="!collapsed" class="compose-label">{{ $t('compose') }}</span>
+          <kbd v-if="!collapsed" class="shortcut-kbd">C</kbd>
         </button>
       </el-tooltip>
     </div>
 
     <el-scrollbar class="nav-scroll">
       <nav class="nav-list">
-        <button
-          type="button"
-          class="nav-item"
-          :class="{ 'is-active': isNavActive('email', 'inbox') }"
-          @click="router.push({ name: 'email' })"
-        >
-          <span class="nav-icon"><Icon icon="hugeicons:mailbox-01" width="18" height="18" /></span>
-          <span class="menu-name">{{ $t('inbox') }}</span>
-        </button>
+        <el-tooltip :disabled="!collapsed" :content="$t('inbox')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': isNavActive('email', 'inbox') }"
+            @click="router.push({ name: 'email' })"
+            :aria-label="$t('inbox')"
+          >
+            <span class="nav-icon"><Icon icon="hugeicons:mailbox-01" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('inbox') }}</span>
+          </button>
+        </el-tooltip>
 
-        <button
-          type="button"
-          v-perm="'email:send'"
-          class="nav-item"
-          :class="{ 'is-active': isNavActive('send', 'sent') }"
-          @click="router.push({ name: 'send' })"
-        >
-          <span class="nav-icon"><Icon icon="cil:send" width="17" height="17" /></span>
-          <span class="menu-name">{{ $t('sent') }}</span>
-        </button>
+        <el-tooltip v-if="hasPerm('email:send')" :disabled="!collapsed" :content="$t('sent')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': isNavActive('send', 'sent') }"
+            @click="router.push({ name: 'send' })"
+            :aria-label="$t('sent')"
+          >
+            <span class="nav-icon"><Icon icon="cil:send" width="17" height="17" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('sent') }}</span>
+          </button>
+        </el-tooltip>
 
-        <button
-          type="button"
-          v-perm="'email:send'"
-          class="nav-item"
-          :class="{ 'is-active': route.meta.name === 'draft' }"
-          @click="router.push({ name: 'draft' })"
-        >
-          <span class="nav-icon"><Icon icon="ep:document" width="17" height="17" /></span>
-          <span class="menu-name">{{ $t('drafts') }}</span>
-        </button>
+        <el-tooltip v-if="hasPerm('email:send')" :disabled="!collapsed" :content="$t('drafts')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': route.meta.name === 'draft' }"
+            @click="router.push({ name: 'draft' })"
+            :aria-label="$t('drafts')"
+          >
+            <span class="nav-icon"><Icon icon="ep:document" width="17" height="17" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('drafts') }}</span>
+          </button>
+        </el-tooltip>
 
-        <button
-          type="button"
-          class="nav-item"
-          :class="{ 'is-active': isNavActive('star', 'starred') }"
-          @click="router.push({ name: 'star' })"
-        >
-          <span class="nav-icon"><Icon icon="solar:star-line-duotone" width="18" height="18" /></span>
-          <span class="menu-name">{{ $t('starred') }}</span>
-        </button>
+        <el-tooltip :disabled="!collapsed" :content="$t('starred')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': isNavActive('star', 'starred') }"
+            @click="router.push({ name: 'star' })"
+            :aria-label="$t('starred')"
+          >
+            <span class="nav-icon"><Icon icon="solar:star-line-duotone" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('starred') }}</span>
+          </button>
+        </el-tooltip>
 
-        <button
-          type="button"
-          class="nav-item"
-          :class="{ 'is-active': route.meta.name === 'setting' }"
-          @click="router.push({ name: 'setting' })"
-        >
-          <span class="nav-icon"><Icon icon="fluent:settings-48-regular" width="18" height="18" /></span>
-          <span class="menu-name">{{ $t('settings') }}</span>
-        </button>
+        <el-tooltip :disabled="!collapsed" :content="$t('settings')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': route.meta.name === 'setting' }"
+            @click="router.push({ name: 'setting' })"
+            :aria-label="$t('settings')"
+          >
+            <span class="nav-icon"><Icon icon="fluent:settings-48-regular" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('settings') }}</span>
+          </button>
+        </el-tooltip>
 
         <div
           class="manage-section"
           v-perm="['all-email:query','user:query','role:query','setting:query','analysis:query','reg-key:query']"
         >
           <div class="section-divider"></div>
-          <div class="manage-title">{{ $t('manage') }}</div>
+          <div v-if="!collapsed" class="manage-title">{{ $t('manage') }}</div>
         </div>
 
-        <button
-          type="button"
-          v-perm="'analysis:query'"
-          class="nav-item"
-          :class="{ 'is-active': route.meta.name === 'analysis' }"
-          @click="router.push({ name: 'analysis' })"
-        >
-          <span class="nav-icon"><Icon icon="fluent:data-pie-20-regular" width="19" height="19" /></span>
-          <span class="menu-name">{{ $t('analytics') }}</span>
-        </button>
+        <el-tooltip v-if="hasPerm('analysis:query')" :disabled="!collapsed" :content="$t('analytics')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': route.meta.name === 'analysis' }"
+            @click="router.push({ name: 'analysis' })"
+            :aria-label="$t('analytics')"
+          >
+            <span class="nav-icon"><Icon icon="fluent:data-pie-20-regular" width="19" height="19" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('analytics') }}</span>
+          </button>
+        </el-tooltip>
 
-        <button
-          type="button"
-          v-perm="'user:query'"
-          class="nav-item"
-          :class="{ 'is-active': route.meta.name === 'user' }"
-          @click="router.push({ name: 'user' })"
-        >
-          <span class="nav-icon"><Icon icon="si:user-alt-2-line" width="18" height="18" /></span>
-          <span class="menu-name">{{ $t('allUsers') }}</span>
-        </button>
+        <el-tooltip v-if="hasPerm('user:query')" :disabled="!collapsed" :content="$t('allUsers')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': route.meta.name === 'user' }"
+            @click="router.push({ name: 'user' })"
+            :aria-label="$t('allUsers')"
+          >
+            <span class="nav-icon"><Icon icon="si:user-alt-2-line" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('allUsers') }}</span>
+          </button>
+        </el-tooltip>
 
-        <button
-          type="button"
-          v-perm="'all-email:query'"
-          class="nav-item"
-          :class="{ 'is-active': isNavActive('all-email', 'all-mail') }"
-          @click="router.push({ name: 'all-email' })"
-        >
-          <span class="nav-icon"><Icon icon="fluent:mail-list-28-regular" width="19" height="19" /></span>
-          <span class="menu-name">{{ $t('allMail') }}</span>
-        </button>
+        <el-tooltip v-if="hasPerm('all-email:query')" :disabled="!collapsed" :content="$t('allMail')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': isNavActive('all-email', 'all-mail') }"
+            @click="router.push({ name: 'all-email' })"
+            :aria-label="$t('allMail')"
+          >
+            <span class="nav-icon"><Icon icon="fluent:mail-list-28-regular" width="19" height="19" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('allMail') }}</span>
+          </button>
+        </el-tooltip>
 
-        <button
-          type="button"
-          v-perm="'role:query'"
-          class="nav-item"
-          :class="{ 'is-active': route.meta.name === 'role' }"
-          @click="router.push({ name: 'role' })"
-        >
-          <span class="nav-icon"><Icon icon="fluent:lock-closed-16-regular" width="18" height="18" /></span>
-          <span class="menu-name">{{ $t('permissions') }}</span>
-        </button>
+        <el-tooltip v-if="hasPerm('role:query')" :disabled="!collapsed" :content="$t('permissions')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': route.meta.name === 'role' }"
+            @click="router.push({ name: 'role' })"
+            :aria-label="$t('permissions')"
+          >
+            <span class="nav-icon"><Icon icon="fluent:lock-closed-16-regular" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('permissions') }}</span>
+          </button>
+        </el-tooltip>
 
-        <button
-          type="button"
-          v-perm="'reg-key:query'"
-          class="nav-item"
-          :class="{ 'is-active': route.meta.name === 'reg-key' }"
-          @click="router.push({ name: 'reg-key' })"
-        >
-          <span class="nav-icon"><Icon icon="fluent:fingerprint-20-filled" width="18" height="18" /></span>
-          <span class="menu-name">{{ $t('inviteCode') }}</span>
-        </button>
+        <el-tooltip v-if="hasPerm('reg-key:query')" :disabled="!collapsed" :content="$t('inviteCode')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': route.meta.name === 'reg-key' }"
+            @click="router.push({ name: 'reg-key' })"
+            :aria-label="$t('inviteCode')"
+          >
+            <span class="nav-icon"><Icon icon="fluent:fingerprint-20-filled" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('inviteCode') }}</span>
+          </button>
+        </el-tooltip>
 
-        <button
-          type="button"
-          v-perm="'setting:query'"
-          class="nav-item"
-          :class="{ 'is-active': route.meta.name === 'sys-setting' }"
-          @click="router.push({ name: 'sys-setting' })"
-        >
-          <span class="nav-icon"><Icon icon="eos-icons:system-ok-outlined" width="17" height="17" /></span>
-          <span class="menu-name">{{ $t('SystemSettings') }}</span>
-        </button>
+        <el-tooltip v-if="hasPerm('setting:query')" :disabled="!collapsed" :content="$t('SystemSettings')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': route.meta.name === 'sys-setting' }"
+            @click="router.push({ name: 'sys-setting' })"
+            :aria-label="$t('SystemSettings')"
+          >
+            <span class="nav-icon"><Icon icon="eos-icons:system-ok-outlined" width="17" height="17" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('SystemSettings') }}</span>
+          </button>
+        </el-tooltip>
       </nav>
     </el-scrollbar>
   </aside>
@@ -154,6 +181,14 @@ import { useRoute } from "vue-router";
 import { Icon } from "@iconify/vue";
 import { useSettingStore } from "@/store/setting.js";
 import { useUiStore } from "@/store/ui.js";
+import { hasPerm } from "@/perm/perm.js";
+
+defineProps({
+  collapsed: {
+    type: Boolean,
+    default: false
+  }
+})
 
 const settingStore = useSettingStore();
 const uiStore = useUiStore();
@@ -187,6 +222,49 @@ function isNavActive(metaName, mailboxName) {
   background: var(--aside-backgound);
   border-right: 1px solid var(--light-border-color);
   user-select: none;
+  overflow: hidden;
+  transition: width 200ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  &.is-collapsed {
+    width: 64px;
+
+    .brand-header {
+      justify-content: center;
+      padding: 0;
+    }
+
+    .compose-wrap {
+      padding: 6px 12px 12px;
+    }
+
+    .compose-bar {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      margin: 0 auto;
+    }
+
+    .nav-list {
+      padding: 2px 10px 16px;
+      align-items: center;
+    }
+
+    .nav-item {
+      width: 44px;
+      padding: 0;
+      justify-content: center;
+      gap: 0;
+    }
+
+    .manage-section {
+      width: 100%;
+      padding: 8px 6px;
+
+      .section-divider {
+        margin-bottom: 0;
+      }
+    }
+  }
 }
 
 .brand-header {
@@ -255,7 +333,7 @@ function isNavActive(metaName, mailboxName) {
   line-height: 1;
   cursor: pointer;
   box-shadow: 0 4px 12px -2px rgba(79, 70, 229, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease, width 200ms ease;
 
   &:hover {
     filter: brightness(1.06);

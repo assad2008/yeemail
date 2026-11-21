@@ -2,8 +2,8 @@
   <el-container class="layout">
     <el-aside
         class="aside"
-        :class="uiStore.asideShow ? 'aside-show' : 'el-aside-hide'">
-      <Aside />
+        :class="asideClasses">
+      <Aside :collapsed="isDesktopCollapsed" />
     </el-aside>
     <div
         :class="(uiStore.asideShow && isMobile) ? 'overlay-show' : 'overlay-hide'"
@@ -25,7 +25,7 @@
 import Aside from '@/layout/aside/index.vue'
 import Header from '@/layout/header/index.vue'
 import Main from '@/layout/main/index.vue'
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useUiStore } from "@/store/ui.js";
 import { hasPerm } from "@/perm/perm.js";
 import writer from '@/layout/write/index.vue'
@@ -33,9 +33,20 @@ import writer from '@/layout/write/index.vue'
 const uiStore = useUiStore();
 const writerRef = ref({})
 const isMobile = ref(window.innerWidth < 1025)
+const isDesktopCollapsed = computed(() => !isMobile.value && !uiStore.asideShow)
+const asideClasses = computed(() => {
+  if (isMobile.value) {
+    return uiStore.asideShow ? 'aside-mobile-show' : 'aside-mobile-hide'
+  }
+  return uiStore.asideShow ? 'aside-desktop-expanded' : 'aside-desktop-collapsed'
+})
+
 const handleResize = () => {
-  isMobile.value = window.innerWidth < 1025
-  uiStore.asideShow = window.innerWidth > 1024;
+  const nextMobile = window.innerWidth < 1025
+  if (nextMobile !== isMobile.value) {
+    isMobile.value = nextMobile
+    uiStore.asideShow = !nextMobile
+  }
 }
 
 const handleGlobalKeydown = (event) => {
@@ -58,9 +69,9 @@ const handleGlobalKeydown = (event) => {
 
 onMounted(() => {
   uiStore.writerRef = writerRef
+  uiStore.asideShow = window.innerWidth > 1024
   window.addEventListener('resize', handleResize)
   window.addEventListener('keydown', handleGlobalKeydown)
-  handleResize()
 })
 
 onBeforeUnmount(() => {
@@ -70,33 +81,44 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss" scoped>
-.el-aside-hide {
-  position: fixed;
-  left: 0;
-  height: 100%;
-  z-index: 100;
-  transform: translateX(-100%);
-  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.aside-show {
-  transform: translateX(0);
-  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 101;
-  @media (max-width: 1024px) {
-    position: fixed;
-    top: 0;
-    left: 0;
-    z-index: 101;
-    height: 100%;
-    background: var(--aside-backgound);
-    box-shadow: var(--shadow-elevated);
-  }
-}
-
 .el-aside {
   width: auto;
+  flex-shrink: 0;
   overflow: visible;
+  transition: width 200ms cubic-bezier(0.4, 0, 0.2, 1), transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.aside-desktop-expanded {
+  width: 232px;
+  z-index: 101;
+}
+
+.aside-desktop-collapsed {
+  width: 64px;
+  z-index: 101;
+}
+
+.aside-mobile-hide {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 232px;
+  z-index: 100;
+  transform: translateX(-100%);
+  pointer-events: none;
+}
+
+.aside-mobile-show {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 232px;
+  z-index: 101;
+  transform: translateX(0);
+  background: var(--aside-backgound);
+  box-shadow: var(--shadow-elevated);
 }
 
 .layout {
@@ -110,6 +132,7 @@ onBeforeUnmount(() => {
 }
 
 .main-container {
+  flex: 1;
   min-height: 100%;
   min-width: 0;
   background: var(--el-bg-color);

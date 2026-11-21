@@ -18,7 +18,7 @@
           </button>
         </el-tooltip>
 
-        <el-tooltip v-perm="'email:delete'" :content="$t('delete')" placement="bottom" :show-after="400">
+        <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="400">
           <button type="button" class="bar-icon-btn bar-icon-danger" @click="handleDelete" :aria-label="$t('delete')">
             <Icon icon="uiw:delete" width="15" height="15"/>
           </button>
@@ -155,6 +155,7 @@ import { getIconByName } from "@/utils/icon-utils.js";
 import { useSettingStore } from "@/store/setting.js";
 import { allEmailDelete } from "@/request/all-email.js";
 import { useUiStore } from "@/store/ui.js";
+import { hasPerm } from "@/perm/perm.js";
 import { useI18n } from "vue-i18n";
 import { EmailUnreadEnum } from "@/enums/email-enum.js";
 
@@ -553,12 +554,13 @@ const handleDelete = () => {
 }
 
 .container {
-  max-width: 960px;
+  width: 80%;
   margin: 0 auto;
   font-size: 14px;
-  padding: 24px 28px 36px;
+  padding: 24px 0 36px;
 
   @media (max-width: 1023px) {
+    width: 100%;
     padding: 16px 16px 28px;
   }
 

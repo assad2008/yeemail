@@ -22,12 +22,12 @@
         <template v-if="selectedCount > 0">
           <span class="action-divider"></span>
           <span class="selected-pill">{{ $t('selectedCount', { count: selectedCount }) }}</span>
-          <el-tooltip v-if="showUnread" v-perm="'email:delete'" :content="$t('markAsRead')" placement="bottom" :show-after="400">
+          <el-tooltip v-if="showUnread && hasPerm('email:delete')" :content="$t('markAsRead')" placement="bottom" :show-after="400">
             <button type="button" class="action-btn" @click="handleRead" :aria-label="$t('markAsRead')">
               <Icon icon="fluent:mail-read-20-regular" width="18" height="18" />
             </button>
           </el-tooltip>
-          <el-tooltip v-perm="'email:delete'" :content="$t('delete')" placement="bottom" :show-after="400">
+          <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="400">
             <button type="button" class="action-btn action-btn-danger" @click="handleDelete" :aria-label="$t('delete')">
               <Icon icon="uiw:delete" width="15" height="15" />
             </button>

@@ -264,16 +264,26 @@ function submitPwd() {
 }
 
 .box {
-  max-width: 740px;
+  width: 80%;
   margin: 0 auto;
-  padding: 28px 24px 44px;
-  display: flex;
-  flex-direction: column;
+  padding: 28px 0 40px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 18px;
 
-  @media (max-width: 767px) {
-    padding: 18px 14px 32px;
+  @media (max-width: 1120px) {
+    grid-template-columns: 1fr;
   }
+
+  @media (max-width: 1023px) {
+    width: 100%;
+    padding: 18px 16px 32px;
+  }
+}
+
+.danger-card {
+  grid-column: 1 / -1;
 }
 
 .setting-card {

@@ -6,7 +6,7 @@
         <span class="count-pill" v-if="accounts.length">{{ accounts.length }}</span>
       </div>
       <div class="head-actions">
-        <el-tooltip v-perm="'account:add'" :content="$t('addAccount')" placement="bottom" :show-after="400">
+        <el-tooltip v-if="hasPerm('account:add')" :content="$t('addAccount')" placement="bottom" :show-after="400">
           <button type="button" class="icon-btn icon-btn-primary" @click="add" :aria-label="$t('addAccount')">
             <Icon icon="ion:add-outline" width="18" height="18" />
           </button>
