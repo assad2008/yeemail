@@ -11,8 +11,60 @@ import domainUtils from '../utils/domain-uitls';
 import settingService from "./setting-service";
 import proxyService from './proxy-service';
 import { ATT_CACHE_CONTROL, isDangerousAttType, isSafeInlineAtt } from '../utils/att-headers';
+import BizError from '../error/biz-error';
+import { t } from '../i18n/i18n';
+
+const MAX_RESOLVE_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const MAX_RESOLVE_TOTAL_BYTES = 25 * 1024 * 1024;
 
 const attService = {
+
+	// 草稿附件只保存对象存储 key，真正发送前按 key 取回并转成 base64。
+	async resolveAttachments(c, attachments) {
+		const list = Array.isArray(attachments) ? attachments : [];
+		const result = [];
+		let total = 0;
+
+		for (const item of list) {
+			if (!item) {
+				continue;
+			}
+			if (item.content) {
+				result.push(item);
+				total += Math.floor(String(item.content).length * 3 / 4);
+				continue;
+			}
+			if (!item.key) {
+				continue;
+			}
+
+			const obj = await r2Service.getObj(c, item.key);
+			if (!obj || typeof obj.arrayBuffer !== 'function') {
+				throw new BizError(t('attachmentExpired'));
+			}
+
+			const buffer = await obj.arrayBuffer();
+			const size = buffer.byteLength;
+			if (size === 0) {
+				throw new BizError(t('attachmentExpired'));
+			}
+			if (size > MAX_RESOLVE_ATTACHMENT_BYTES) {
+				throw new BizError(t('attachmentTooLarge'));
+			}
+			total += size;
+			if (total > MAX_RESOLVE_TOTAL_BYTES) {
+				throw new BizError(t('attachmentTotalTooLarge'));
+			}
+
+			result.push({
+				...item,
+				content: fileUtils.uint8ArrayToBase64(new Uint8Array(buffer)),
+				size
+			});
+		}
+
+		return result;
+	},
 
 	async addAtt(c, attachments) {
 

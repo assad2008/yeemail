@@ -3,6 +3,9 @@ import app from '../hono/hono';
 
 app.get('/oss/*', async (c) => {
 	const key = c.req.path.split('/oss/')[1];
+	if (key.startsWith('raw/')) {
+		return c.notFound();
+	}
 	const resp = await r2Service.toObjResp(c, key);
 	if (!resp) {
 		return c.notFound();

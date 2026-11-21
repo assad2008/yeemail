@@ -21,6 +21,52 @@ const emailUtils = {
 		return localPart + '@' + parts[1];
 	},
 
+	// 统一 Message-ID：去尖括号/空白、转小写，并限制长度。
+	normalizeMessageId(value) {
+		if (!value) return '';
+		return String(value)
+			.trim()
+			.replace(/^<+/, '')
+			.replace(/>+$/, '')
+			.split(/\s+/)[0]
+			.toLowerCase()
+			.slice(0, 255);
+	},
+
+	// 会话根：References 的第一个 ID，其次 In-Reply-To、自身 Message-ID；都没有则生成局部唯一值。
+	buildThreadKey(email) {
+		const refs = email?.references;
+		const firstRef = Array.isArray(refs)
+			? refs[0]
+			: (typeof refs === 'string' ? refs.trim().split(/\s+/)[0] : '');
+		const key = this.normalizeMessageId(firstRef)
+			|| this.normalizeMessageId(email?.inReplyTo)
+			|| this.normalizeMessageId(email?.messageId);
+		return key || `local-${crypto.randomUUID()}`;
+	},
+
+	// 只保留后续功能需要的邮件头，避免整封 header 写进 D1。
+	pickHeaders(headers) {
+		const wanted = new Set([
+			'list-unsubscribe', 'list-unsubscribe-post', 'auto-submitted', 'precedence',
+			'x-auto-response-suppress', 'authentication-results', 'received-spf',
+			'reply-to', 'return-path', 'message-id', 'references', 'in-reply-to',
+			'feedback-id', 'x-mailer', 'content-type'
+		]);
+		const out = {};
+		let total = 0;
+		for (const header of headers || []) {
+			const key = String(header?.key || '').toLowerCase();
+			if (!wanted.has(key) || out[key] !== undefined) continue;
+			const value = String(header?.value ?? '').slice(0, 1024);
+			if (!value) continue;
+			if (total + key.length + value.length > 8192) break;
+			out[key] = value;
+			total += key.length + value.length;
+		}
+		return JSON.stringify(out);
+	},
+
 	formatText(text) {
 		if (!text) return ''
 		return text

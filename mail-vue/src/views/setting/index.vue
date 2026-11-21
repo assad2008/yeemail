@@ -72,6 +72,46 @@
           </div>
         </section>
 
+        <section class="setting-card rule-card">
+          <div class="card-title rule-title">
+            <span>{{ $t('mailRules') }}</span>
+            <el-button type="primary" plain size="small" @click="openRule()">{{ $t('addRule') }}</el-button>
+          </div>
+          <p class="rule-desc">{{ $t('mailRulesDesc') }}</p>
+
+          <div class="rule-list" v-if="rules.length">
+            <div class="rule-item" v-for="rule in rules" :key="rule.ruleId">
+              <div class="rule-info">
+                <div class="rule-name">{{ rule.name || $t('untitledRule') }}</div>
+                <div class="rule-summary">{{ ruleSummary(rule) }}</div>
+              </div>
+              <el-switch :model-value="rule.enabled === 1" @change="toggleRule(rule, $event)" />
+              <el-button link type="primary" @click="openRule(rule)">{{ $t('change') }}</el-button>
+              <el-button link type="danger" @click="removeRule(rule)">{{ $t('delete') }}</el-button>
+            </div>
+          </div>
+          <div class="rule-empty" v-else>{{ $t('noRules') }}</div>
+        </section>
+
+        <section class="setting-card outbox-card">
+          <div class="card-title rule-title">
+            <span>{{ $t('outbox') }}</span>
+            <el-button size="small" plain @click="loadOutbox">{{ $t('refresh') }}</el-button>
+          </div>
+          <div class="rule-list" v-if="outboxJobs.length">
+            <div class="rule-item" v-for="job in outboxJobs" :key="job.outboxId">
+              <div class="rule-info">
+                <div class="rule-name">{{ job.subject || $t('noSubject') }}</div>
+                <div class="rule-summary">{{ outboxSummary(job) }}</div>
+              </div>
+              <el-tag size="small" :type="outboxTagType(job.status)">{{ outboxStatusLabel(job.status) }}</el-tag>
+              <el-button v-if="job.status === 'pending' || job.status === 'failed'" link type="danger" @click="cancelOutbox(job)">{{ $t('cancel') }}</el-button>
+              <el-button v-if="job.status === 'failed'" link type="primary" @click="retryOutbox(job)">{{ $t('retry') }}</el-button>
+            </div>
+          </div>
+          <div class="rule-empty" v-else>{{ $t('noOutbox') }}</div>
+        </section>
+
         <section class="setting-card danger-card" v-perm="'my:delete'">
           <div class="card-title danger-title">{{ $t('deleteUser') }}</div>
           <div class="danger-body">
@@ -79,6 +119,63 @@
             <el-button type="danger" plain @click="deleteConfirm">{{ $t('deleteUserBtn') }}</el-button>
           </div>
         </section>
+
+        <el-dialog v-model="ruleShow" :title="ruleForm.ruleId ? $t('editRule') : $t('addRule')" width="680">
+          <div class="rule-form">
+            <div class="rule-form-row">
+              <span class="rule-form-label">{{ $t('ruleName') }}</span>
+              <el-input v-model="ruleForm.name" maxlength="60" />
+            </div>
+
+            <div class="rule-form-row">
+              <span class="rule-form-label">{{ $t('ruleMatch') }}</span>
+              <el-radio-group v-model="ruleForm.matchType">
+                <el-radio value="all">{{ $t('matchAll') }}</el-radio>
+                <el-radio value="any">{{ $t('matchAny') }}</el-radio>
+              </el-radio-group>
+            </div>
+
+            <div class="rule-form-block">
+              <div class="rule-form-label">{{ $t('ruleConditions') }}</div>
+              <div class="rule-line" v-for="(item, index) in ruleForm.conditions" :key="'c' + index">
+                <el-select v-model="item.field" class="rule-field">
+                  <el-option v-for="field in ruleFields" :key="field.value" :value="field.value" :label="field.label" />
+                </el-select>
+                <el-input v-if="item.field === 'header'" v-model="item.headerName" class="rule-header" :placeholder="$t('headerName')" />
+                <el-select v-model="item.op" class="rule-op">
+                  <el-option v-for="op in ruleOps" :key="op.value" :value="op.value" :label="op.label" />
+                </el-select>
+                <el-input v-if="item.op !== 'exists'" v-model="item.value" class="rule-value" :placeholder="$t('ruleValue')" />
+                <el-button link type="danger" @click="ruleForm.conditions.splice(index, 1)">{{ $t('delete') }}</el-button>
+              </div>
+              <el-button link type="primary" @click="addCondition">+ {{ $t('addCondition') }}</el-button>
+            </div>
+
+            <div class="rule-form-block">
+              <div class="rule-form-label">{{ $t('ruleActions') }}</div>
+              <div class="rule-line" v-for="(item, index) in ruleForm.actions" :key="'a' + index">
+                <el-select v-model="item.type" class="rule-field">
+                  <el-option value="forward" :label="$t('forward')" />
+                  <el-option value="delete" :label="$t('delete')" />
+                  <el-option value="markRead" :label="$t('markAsRead')" />
+                </el-select>
+                <el-input v-if="item.type === 'forward'" v-model="item.value" class="rule-value" :placeholder="$t('forwardTo')" />
+                <el-button link type="danger" @click="ruleForm.actions.splice(index, 1)">{{ $t('delete') }}</el-button>
+              </div>
+              <el-button link type="primary" @click="addAction">+ {{ $t('addAction') }}</el-button>
+            </div>
+
+            <div class="rule-form-row">
+              <span class="rule-form-label">{{ $t('ruleStop') }}</span>
+              <el-switch v-model="ruleForm.stop" :active-value="1" :inactive-value="0" />
+              <span class="rule-hint">{{ $t('ruleStopDesc') }}</span>
+            </div>
+          </div>
+          <template #footer>
+            <el-button @click="ruleShow = false">{{ $t('cancel') }}</el-button>
+            <el-button type="primary" :loading="ruleSaving" @click="saveRule">{{ $t('save') }}</el-button>
+          </template>
+        </el-dialog>
 
         <el-dialog v-model="pwdShow" :title="$t('changePassword')" width="360">
           <div class="update-pwd">
@@ -93,8 +190,10 @@
 </template>
 
 <script setup>
-import { reactive, ref, defineOptions } from 'vue'
+import { computed, onMounted, reactive, ref, defineOptions } from 'vue'
 import { resetPassword, userDelete } from "@/request/my.js";
+import { ruleDelete, ruleList, ruleSave } from "@/request/rule.js";
+import { outboxDelete, outboxList, outboxRetry } from "@/request/outbox.js";
 import { useUserStore } from "@/store/user.js";
 import router from "@/router/index.js";
 import { accountSetName } from "@/request/account.js";
@@ -113,6 +212,223 @@ const setPwdLoading = ref(false)
 const setNameShow = ref(false)
 const accountName = ref(null)
 const langSelect = ref(settingStore.lang)
+
+const rules = ref([])
+const ruleShow = ref(false)
+const ruleSaving = ref(false)
+const outboxJobs = ref([])
+const ruleForm = reactive({
+  ruleId: 0,
+  name: '',
+  enabled: 1,
+  matchType: 'all',
+  conditions: [],
+  actions: [],
+  stop: 0,
+  sort: 0
+})
+
+const ruleFields = computed(() => [
+  { value: 'from', label: t('fieldFrom') },
+  { value: 'fromName', label: t('fieldFromName') },
+  { value: 'to', label: t('fieldTo') },
+  { value: 'subject', label: t('fieldSubject') },
+  { value: 'text', label: t('fieldText') },
+  { value: 'header', label: t('fieldHeader') }
+])
+
+const ruleOps = computed(() => [
+  { value: 'contains', label: t('opContains') },
+  { value: 'equals', label: t('opEquals') },
+  { value: 'startsWith', label: t('opStartsWith') },
+  { value: 'endsWith', label: t('opEndsWith') },
+  { value: 'exists', label: t('opExists') }
+])
+
+onMounted(() => {
+  loadRules()
+  loadOutbox()
+})
+
+async function loadRules() {
+  try {
+    const list = await ruleList()
+    rules.value = Array.isArray(list) ? list : []
+  } catch (e) {
+    console.error(e)
+  }
+}
+
+function openRule(rule) {
+  ruleForm.ruleId = rule?.ruleId || 0
+  ruleForm.name = rule?.name || ''
+  ruleForm.enabled = rule?.enabled ?? 1
+  ruleForm.matchType = rule?.matchType || 'all'
+  ruleForm.stop = rule?.stop ?? 0
+  ruleForm.sort = rule?.sort || 0
+  ruleForm.conditions = rule
+      ? rule.conditions.map(condition => ({...condition}))
+      : [{ field: 'from', op: 'contains', value: '', headerName: '' }]
+  ruleForm.actions = rule
+      ? rule.actions.map(action => ({...action}))
+      : [{ type: 'markRead', value: '' }]
+  ruleShow.value = true
+}
+
+function addCondition() {
+  if (ruleForm.conditions.length >= 10) {
+    return
+  }
+  ruleForm.conditions.push({ field: 'from', op: 'contains', value: '', headerName: '' })
+}
+
+function addAction() {
+  if (ruleForm.actions.length >= 10) {
+    return
+  }
+  ruleForm.actions.push({ type: 'markRead', value: '' })
+}
+
+async function saveRule() {
+  if (ruleSaving.value) {
+    return
+  }
+
+  ruleSaving.value = true
+  try {
+    await ruleSave({
+      ...ruleForm,
+      conditions: ruleForm.conditions.map(condition => ({...condition})),
+      actions: ruleForm.actions.map(action => ({...action}))
+    })
+    ruleShow.value = false
+    ElMessage({ message: t('ruleSaved'), type: 'success', plain: true })
+    await loadRules()
+  } catch (e) {
+    ElMessage({ message: e?.message || t('saveFailMsg'), type: 'error', plain: true })
+  } finally {
+    ruleSaving.value = false
+  }
+}
+
+async function toggleRule(rule, enabled) {
+  try {
+    await ruleSave({ ...rule, enabled: enabled ? 1 : 0 })
+    await loadRules()
+  } catch (e) {
+    ElMessage({ message: e?.message || t('saveFailMsg'), type: 'error', plain: true })
+    await loadRules()
+  }
+}
+
+function removeRule(rule) {
+  ElMessageBox.confirm(t('delConfirm', { msg: rule.name || t('untitledRule') }), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(async () => {
+    await ruleDelete(rule.ruleId)
+    await loadRules()
+    ElMessage({ message: t('ruleDeleted'), type: 'success', plain: true })
+  }).catch(() => {
+  })
+}
+
+function fieldLabel(condition) {
+  if (condition.field === 'header') {
+    return `${t('fieldHeader')} ${condition.headerName || ''}`
+  }
+  const keys = {
+    from: 'fieldFrom',
+    fromName: 'fieldFromName',
+    to: 'fieldTo',
+    subject: 'fieldSubject',
+    text: 'fieldText'
+  }
+  return t(keys[condition.field] || 'fieldSubject')
+}
+
+function opLabel(condition) {
+  const keys = {
+    contains: 'opContains',
+    equals: 'opEquals',
+    startsWith: 'opStartsWith',
+    endsWith: 'opEndsWith',
+    exists: 'opExists'
+  }
+  return t(keys[condition.op] || 'opContains')
+}
+
+function actionLabel(action) {
+  if (action.type === 'forward') {
+    return `${t('forward')} ${action.value || ''}`
+  }
+  if (action.type === 'delete') {
+    return t('delete')
+  }
+  return t('markAsRead')
+}
+
+function ruleSummary(rule) {
+  const join = rule.matchType === 'any' ? ' / ' : ' + '
+  const conditions = (rule.conditions || [])
+      .map(condition => `${fieldLabel(condition)} ${opLabel(condition)}${condition.op === 'exists' ? '' : ' ' + (condition.value || '')}`)
+      .join(join)
+  const actions = (rule.actions || []).map(actionLabel).join(' + ')
+  return `${conditions} → ${actions}`
+}
+
+async function loadOutbox() {
+  try {
+    const list = await outboxList({ size: 20 })
+    outboxJobs.value = Array.isArray(list) ? list : []
+  } catch (e) {
+    console.error(e)
+  }
+}
+
+function outboxStatusLabel(status) {
+  const keys = {
+    pending: 'outboxPending',
+    sending: 'outboxSending',
+    sent: 'outboxSent',
+    failed: 'outboxFailed'
+  }
+  return t(keys[status] || 'outboxPending')
+}
+
+function outboxTagType(status) {
+  if (status === 'sent') return 'success'
+  if (status === 'failed') return 'danger'
+  if (status === 'sending') return 'info'
+  return 'warning'
+}
+
+function outboxSummary(job) {
+  const to = Array.isArray(job.recipient) ? job.recipient.join(', ') : ''
+  return `${to} · ${job.scheduledAt} · ${job.attempts || 0}/${job.maxAttempts || 3}`
+}
+
+function cancelOutbox(job) {
+  ElMessageBox.confirm(t('delConfirm', { msg: job.subject || t('noSubject') }), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(async () => {
+    await outboxDelete(job.outboxId)
+    await loadOutbox()
+  }).catch(() => {
+  })
+}
+
+async function retryOutbox(job) {
+  try {
+    await outboxRetry(job.outboxId)
+    await loadOutbox()
+  } catch (e) {
+    ElMessage({ message: e?.message || t('saveFailMsg'), type: 'error', plain: true })
+  }
+}
 
 defineOptions({
   name: 'setting'
@@ -427,6 +743,121 @@ function submitPwd() {
     font-size: 13.5px;
     margin: 0;
   }
+}
+
+.rule-card {
+  grid-column: 1 / -1;
+}
+
+.outbox-card {
+  grid-column: 1 / -1;
+}
+
+.rule-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.rule-desc {
+  margin: 0 0 12px;
+  color: var(--regular-text-color);
+  font-size: 13px;
+}
+
+.rule-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.rule-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--el-border-color-lighter);
+
+  &:first-child {
+    border-top: 0;
+  }
+}
+
+.rule-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.rule-summary {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--regular-text-color);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rule-empty {
+  color: var(--regular-text-color);
+  font-size: 13px;
+}
+
+.rule-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rule-form-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.rule-form-label {
+  flex: none;
+  width: 80px;
+  color: var(--regular-text-color);
+  font-size: 13px;
+}
+
+.rule-form-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rule-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rule-field {
+  width: 120px;
+}
+
+.rule-header {
+  width: 130px;
+}
+
+.rule-op {
+  width: 110px;
+}
+
+.rule-value {
+  flex: 1;
+}
+
+.rule-hint {
+  color: var(--regular-text-color);
+  font-size: 12px;
 }
 
 .update-pwd {

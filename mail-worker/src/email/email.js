@@ -12,6 +12,8 @@ import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
+import ruleService from '../service/rule-service';
+import r2Service from '../service/r2-service';
 import { notifyMailWs } from '../websocket/notify';
 
 export async function email(message, env, ctx) {
@@ -44,16 +46,8 @@ export async function email(message, env, ctx) {
 			return;
 		}
 
-		const reader = message.raw.getReader();
-		let content = '';
-
-		while (true) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			content += new TextDecoder().decode(value);
-		}
-
-		const email = await PostalMime.parse(content);
+		const rawBuffer = await new Response(message.raw).arrayBuffer();
+		const email = await PostalMime.parse(rawBuffer);
 
 
 		const blockFlag = checkBlock(blackSubject, blackContent, blackFrom, email);
@@ -124,6 +118,8 @@ export async function email(message, env, ctx) {
 			inReplyTo: email.inReplyTo,
 			relation: email.references,
 			messageId: email.messageId,
+			threadKey: emailUtils.buildThreadKey(email),
+			headers: emailUtils.pickHeaders(email.headers),
 			userId: account ? account.userId : 0,
 			accountId: account ? account.accountId : 0,
 			isDel: isDel.DELETE,
@@ -145,6 +141,25 @@ export async function email(message, env, ctx) {
 
 		let emailRow = await emailService.receive({ env }, params, cidAttachments, r2Domain);
 
+		// 可选：原始 MIME 落对象存储，供导出/审计；受 raw_email_days 控制。
+		const rawDays = Number(env.raw_email_days);
+		const MAX_RAW_BYTES = 25 * 1024 * 1024;
+		if (rawDays > 0 && rawBuffer.byteLength > 0 && rawBuffer.byteLength <= MAX_RAW_BYTES) {
+			try {
+				const rawKey = `raw/${emailRow.emailId}.eml`;
+				await r2Service.putObj({ env }, rawKey, rawBuffer, {
+					contentType: 'message/rfc822',
+					cacheControl: 'private, no-store'
+				});
+				const updated = await emailService.setRaw({ env }, emailRow.emailId, rawKey, rawBuffer.byteLength);
+				if (updated) {
+					emailRow = updated;
+				}
+			} catch (e) {
+				console.error('原始邮件存储失败:', e);
+			}
+		}
+
 		attachments.forEach(attachment => {
 			attachment.emailId = emailRow.emailId;
 			attachment.userId = emailRow.userId;
@@ -160,6 +175,14 @@ export async function email(message, env, ctx) {
 		}
 
 		emailRow = await emailService.completeReceive({ env }, account ? emailConst.status.RECEIVE : emailConst.status.NOONE, emailRow.emailId);
+
+		// 用户规则：转发 / 软删除 / 标已读；失败不影响收信主流程。
+		if (emailRow.userId) {
+			const ruleResult = await ruleService.applyToIncoming({ env }, message, emailRow, email, params.headers);
+			if (ruleResult?.emailRow) {
+				emailRow = ruleResult.emailRow;
+			}
+		}
 
 		// 有账号才推个人收件箱；无人收件（无 account / userId=0）只推全部邮件。
 		notifyMailWs(env, ctx, emailRow);

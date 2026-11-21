@@ -152,6 +152,9 @@
                     <el-dropdown-item command="divide">
                       {{ separateSendLabel }}
                     </el-dropdown-item>
+                    <el-dropdown-item command="schedule">
+                      {{ $t('scheduleSend') }}
+                    </el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
@@ -160,6 +163,13 @@
         </div>
       </div>
     </div>
+    <el-dialog v-model="scheduleShow" :title="t('scheduleSendTitle')" width="360">
+      <el-date-picker v-model="scheduleTime" type="datetime" :placeholder="t('scheduleTime')" style="width: 100%" />
+      <template #footer>
+        <el-button @click="scheduleShow = false">{{ t('cancel') }}</el-button>
+        <el-button type="primary" :loading="scheduleLoading" @click="scheduleSend">{{ t('confirm') }}</el-button>
+      </template>
+    </el-dialog>
     <el-dialog top="10vh" v-model="showContacts" @closed="clearSelectContact" :title="t('recentContacts')">
       <el-table class="contacts-table" ref="contactsTabRef" row-key="email" :data="contacts" style="height: 445px" @row-click="toggleContactRow">
         <el-table-column type="selection" width="32" />
@@ -189,6 +199,10 @@ import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed} fro
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import {emailSend} from "@/request/email.js";
+import {contactDelete, contactImport, contactList, contactRecord} from "@/request/contact.js";
+import {draftDelete, draftSave} from "@/request/draft.js";
+import {outboxSchedule} from "@/request/outbox.js";
+import {prepareDraftAttachments} from "@/utils/draft.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
@@ -201,7 +215,6 @@ import {useSettingStore} from "@/store/setting.js";
 import {userDraftStore} from "@/store/draft.js";
 import {useWriterStore} from "@/store/writer.js";
 import db from "@/db/db.js";
-import dayjs from "dayjs";
 import {useI18n} from "vue-i18n";
 import router from "@/router/index.js";
 import {ElMessageBox} from "element-plus";
@@ -223,10 +236,14 @@ const editor = ref({})
 const userStore = useUserStore();
 const show = ref(false);
 const percent = ref(0)
+const scheduleShow = ref(false)
+const scheduleTime = ref(null)
+const scheduleLoading = ref(false)
 let percentMessage = null
 let sending = false
 const defValue = ref('')
 const contactsTabRef = ref({})
+const serverContacts = ref([])
 const showContacts = ref(false)
 const contactTarget = ref('receive')
 const showCc = ref(false)
@@ -258,6 +275,8 @@ const form = reactive({
   emailId: 0,
   attachments: [],
   draftId: null,
+  clientId: '',
+  localDraftId: 0,
 })
 
 const selectRecipientList = ref([])
@@ -267,7 +286,31 @@ const suggestListMap = { receive: selectRecipientList, cc: ccSuggestList, bcc: b
 const suggestSelectMap = { receive: mySelect, cc: ccSelectRef, bcc: bccSelectRef }
 const suggestFieldMap = { receive: 'receiveEmail', cc: 'ccEmail', bcc: 'bccEmail' }
 
-const contacts = computed(() => writerStore.sendRecipientRecord.map(item => ({email: item})))
+const contacts = computed(() => {
+  const map = new Map()
+
+  for (const item of serverContacts.value) {
+    const email = String(item?.email || '').trim()
+    if (!email) continue
+    map.set(email.toLowerCase(), {
+      email,
+      name: item.name || '',
+      contactId: item.contactId || 0
+    })
+  }
+
+  // 服务端不可用时仍保留本地历史收件人作为兜底。
+  for (const value of writerStore.sendRecipientRecord) {
+    const email = String(value || '').trim()
+    const key = email.toLowerCase()
+    if (!key || map.has(key)) continue
+    map.set(key, { email, name: '', contactId: 0 })
+  }
+
+  return [...map.values()]
+})
+
+const contactEmailSet = computed(() => new Set(contacts.value.map(item => item.email.toLowerCase())))
 const togetherSendLabel = computed(() => {
   if (form.sendType === 'reply') return t('reply')
   if (form.sendType === 'forward') return t('forward')
@@ -291,9 +334,93 @@ function clearCcBcc() {
 }
 
 function selectSendMode(mode) {
+  if (mode === 'schedule') {
+    openSchedule()
+    return
+  }
+
   form.manyType = mode
   if (mode === 'divide') {
     clearCcBcc()
+  }
+}
+
+function openSchedule() {
+  hideEmptyCcBcc()
+
+  if (form.receiveEmail.length === 0) {
+    ElMessage({ message: t('emptyRecipientMsg'), type: 'error', plain: true })
+    return
+  }
+  if (!form.subject) {
+    ElMessage({ message: t('emptySubjectMsg'), type: 'error', plain: true })
+    return
+  }
+
+  form.content = editor.value.getContent();
+  if (!form.content) {
+    ElMessage({ message: t('emptyContentMsg'), type: 'error', plain: true })
+    return
+  }
+
+  scheduleTime.value = new Date(Date.now() + 5 * 60 * 1000)
+  scheduleShow.value = true
+}
+
+async function scheduleSend() {
+  if (scheduleLoading.value) {
+    return
+  }
+
+  const when = new Date(scheduleTime.value)
+  if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() + 30 * 1000) {
+    ElMessage({ message: t('scheduleTimeInvalid'), type: 'error', plain: true })
+    return
+  }
+
+  scheduleLoading.value = true
+  try {
+    const attachments = await prepareDraftAttachments(toRaw(form.attachments))
+    await outboxSchedule({
+      accountId: form.accountId,
+      name: form.name,
+      sendType: form.sendType,
+      emailId: form.emailId || 0,
+      receiveEmail: [...form.receiveEmail],
+      ccEmail: [...form.ccEmail],
+      bccEmail: [...form.bccEmail],
+      subject: form.subject,
+      content: form.content,
+      text: form.text,
+      manyType: form.manyType,
+      attachments,
+      scheduledAt: when.toISOString()
+    })
+
+    const sentDraftId = form.draftId
+    const sentLocalDraftId = form.localDraftId
+    if (sentDraftId) {
+      try { await draftDelete(sentDraftId) } catch (e) { console.error(e) }
+    }
+    if (sentLocalDraftId) {
+      try {
+        await db.value.draft.delete(sentLocalDraftId)
+        await db.value.att.delete(sentLocalDraftId)
+      } catch (e) {
+        console.error(e)
+      }
+    }
+    draftStore.refreshList++
+
+    ElMessage({ message: t('scheduledMsg'), type: 'success', plain: true })
+    scheduleShow.value = false
+    show.value = false
+    resetForm()
+  } catch (e) {
+    console.error(e)
+    ElMessage({ message: e?.message || t('scheduleFailMsg'), type: 'error', plain: true })
+  } finally {
+    scheduleLoading.value = false
   }
 }
 
@@ -306,11 +433,14 @@ function targetAddressKey() {
 function openContacts(target = 'receive') {
   contactTarget.value = target
   showContacts.value = true
-  nextTick(() => {
-    form[targetAddressKey()].forEach(item => {
-      if (writerStore.sendRecipientRecord.includes(item)) {
-        contactsTabRef.value.toggleRowSelection({email: item});
-      }
+  void loadContacts().then(() => {
+    nextTick(() => {
+      const selected = new Set(form[targetAddressKey()].map(item => String(item).toLowerCase()))
+      contacts.value.forEach(item => {
+        if (selected.has(item.email.toLowerCase())) {
+          contactsTabRef.value.toggleRowSelection(item);
+        }
+      })
     })
   })
 }
@@ -320,29 +450,63 @@ function deleteContact() {
     confirmButtonText: t('confirm'),
     cancelButtonText: t('cancel'),
     type: 'warning'
-  }).then(() => {
-    const contactList = contactsTabRef.value.getSelectionRows().map(item => item.email);
+  }).then(async () => {
+    const rows = contactsTabRef.value.getSelectionRows()
+    const addresses = rows.map(item => item.email);
+    const contactIds = rows.map(item => item.contactId).filter(id => id > 0);
     const key = targetAddressKey()
-    form[key] = form[key].filter(item => !contactList.includes(item));
-    writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.filter(item => !contactList.includes(item));
+    form[key] = form[key].filter(item => !addresses.includes(item));
+    writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.filter(item => !addresses.includes(item));
+
+    if (contactIds.length > 0) {
+      try {
+        await contactDelete(contactIds.join(','));
+      } catch (e) {
+        console.error(e);
+      }
+      await loadContacts();
+    }
   })
 }
 
 function chooseContact() {
 
-  const contactList = contactsTabRef.value.getSelectionRows().map(item => item.email);
+  const rows = contactsTabRef.value.getSelectionRows()
+  const addresses = rows.map(item => item.email);
   const key = targetAddressKey()
-  contactList.forEach(item => {
+  addresses.forEach(item => {
     if (!form[key].includes(item)) {
       form[key].push(item);
     }
   })
 
   form[key] = form[key].filter(item => {
-    return contactList.includes(item) || !writerStore.sendRecipientRecord.includes(item);
+    return addresses.includes(item) || !contactEmailSet.value.has(String(item).toLowerCase());
   });
 
   showContacts.value = false
+}
+
+async function loadContacts() {
+  try {
+    const list = await contactList({ size: 100 })
+    serverContacts.value = Array.isArray(list) ? list : []
+  } catch (e) {
+    console.error(e)
+  }
+}
+
+async function migrateLocalContacts() {
+  const local = [...writerStore.sendRecipientRecord]
+  if (local.length > 0) {
+    try {
+      await contactImport(local.map(email => ({ email })))
+      writerStore.sendRecipientRecord = []
+    } catch (e) {
+      console.error(e)
+    }
+  }
+  await loadContacts()
 }
 
 function clearSelectContact() {
@@ -368,7 +532,12 @@ function suggestChange(target, value) {
 
 function updateSuggest(target, value) {
   const field = suggestFieldMap[target]
-  const list = writerStore.sendRecipientRecord.filter(item => value && !form[field].includes(item) && item.startsWith(value)).slice(0, 10)
+  const keyword = String(value || '').trim().toLowerCase()
+  const selected = new Set(form[field].map(item => String(item).toLowerCase()))
+  const list = contacts.value
+      .map(item => item.email)
+      .filter(email => keyword && !selected.has(email.toLowerCase()) && email.toLowerCase().startsWith(keyword))
+      .slice(0, 10)
   suggestListMap[target].value = list
 
   if (!suggestOpen[target] && list.length > 0) {
@@ -558,11 +727,23 @@ async function sendEmail() {
       position: 'bottom-right'
     })
 
-    if (form.draftId) {
-      form.subject = ''
-      form.content = ''
-      form.receiveEmail = []
-      draftStore.setDraft = {...toRaw(form)}
+    const sentDraftId = form.draftId
+    const sentLocalDraftId = form.localDraftId
+    if (sentDraftId || sentLocalDraftId) {
+      void (async () => {
+        try {
+          if (sentDraftId) {
+            await draftDelete(sentDraftId)
+          }
+          if (sentLocalDraftId) {
+            await db.value.draft.delete(sentLocalDraftId)
+            await db.value.att.delete(sentLocalDraftId)
+          }
+          draftStore.refreshList++
+        } catch (e) {
+          console.error(e)
+        }
+      })()
     }
 
     show.value = false
@@ -603,6 +784,10 @@ function addRecipientRecord() {
 
   writerStore.sendRecipientRecord.unshift(...addresses);
   writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.slice(0, 500);
+
+  if (addresses.length > 0) {
+    void contactRecord(addresses).then(() => loadContacts()).catch(e => console.error(e))
+  }
 }
 
 function resetForm() {
@@ -618,6 +803,8 @@ function resetForm() {
   form.sendType = ''
   form.emailId = 0
   form.draftId = null
+  form.clientId = ''
+  form.localDraftId = 0
   backReply.content = ''
   backReply.subject = ''
   backReply.receiveEmail = []
@@ -724,6 +911,11 @@ function open() {
 
 function openDraft(draft) {
   Object.assign(form, {...draft, manyType: draft.manyType || 'together'})
+  form.draftId = draft.__local ? null : (draft.draftId || null)
+  form.clientId = draft.clientId || ''
+  form.localDraftId = draft.__local ? (draft.localId || draft.draftId) : 0
+  form.emailId = draft.replyEmailId || draft.emailId || 0
+  form.attachments = draft.attachments || []
   form.ccEmail = draft.ccEmail || []
   form.bccEmail = draft.bccEmail || []
   if (form.manyType === 'divide') {
@@ -752,13 +944,108 @@ const handleKeyDown = (event) => {
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown);
+  void migrateLocalContacts()
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
 });
 
-function close() {
+function hasDraftContent() {
+  return Boolean(form.content
+      || form.subject
+      || form.receiveEmail.length > 0
+      || form.ccEmail.length > 0
+      || form.bccEmail.length > 0
+      || form.attachments.length > 0)
+}
+
+async function persistDraft() {
+  if (!form.clientId) {
+    form.clientId = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? `web-${crypto.randomUUID()}`
+        : `web-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  }
+
+  const attachments = await prepareDraftAttachments(toRaw(form.attachments))
+  const saved = await draftSave({
+    draftId: form.draftId || 0,
+    clientId: form.clientId,
+    accountId: form.accountId,
+    receiveEmail: [...form.receiveEmail],
+    ccEmail: [...form.ccEmail],
+    bccEmail: [...form.bccEmail],
+    subject: form.subject,
+    content: form.content,
+    text: form.text,
+    manyType: form.manyType,
+    sendType: form.sendType,
+    replyEmailId: form.emailId || 0,
+    attachments
+  })
+
+  // 本地草稿已成功落到服务端，删掉 IndexedDB 里的旧副本。
+  if (form.localDraftId) {
+    try {
+      await db.value.draft.delete(form.localDraftId)
+      await db.value.att.delete(form.localDraftId)
+    } catch (e) {
+      console.error(e)
+    }
+    form.localDraftId = 0
+  }
+
+  form.draftId = saved.draftId
+  form.clientId = saved.clientId
+  form.attachments = saved.attachments || []
+  draftStore.refreshList++
+  return saved
+}
+
+async function saveCurrentDraft() {
+  try {
+    await persistDraft()
+    show.value = false
+    await nextTick(() => resetForm())
+    return true
+  } catch (e) {
+    console.error(e)
+    ElMessage({
+      message: e?.message || t('saveFailMsg'),
+      type: 'error',
+      plain: true
+    })
+    return false
+  }
+}
+
+async function deleteCurrentDraft() {
+  const draftId = form.draftId
+  const localDraftId = form.localDraftId
+
+  if (draftId) {
+    try {
+      await draftDelete(draftId)
+    } catch (e) {
+      console.error(e)
+    }
+  }
+
+  if (localDraftId) {
+    try {
+      await db.value.draft.delete(localDraftId)
+      await db.value.att.delete(localDraftId)
+    } catch (e) {
+      console.error(e)
+    }
+  }
+
+  if (draftId || localDraftId) {
+    draftStore.refreshList++
+  }
+}
+
+async function close() {
 
   closeOpenSuggest();
 
@@ -766,16 +1053,15 @@ function close() {
     form.content = editor.value.getContent();
   }
 
-  if (form.draftId) {
-    draftStore.setDraft = {...toRaw(form)}
+  if (!hasDraftContent()) {
+    await deleteCurrentDraft()
     show.value = false
     resetForm()
     return;
   }
 
-  if (!(form.content || form.subject || form.receiveEmail.length > 0 || form.ccEmail.length > 0 || form.bccEmail.length > 0)) {
-    show.value = false
-    resetForm()
+  if (form.draftId || form.localDraftId) {
+    await saveCurrentDraft()
     return;
   }
 
@@ -788,7 +1074,6 @@ function close() {
     }
     if (subjectFlag && contentFlag && receiveFlag) {
       resetForm();
-      close()
       return;
     }
   }
@@ -799,17 +1084,7 @@ function close() {
     type: 'warning',
     distinguishCancelAndClose: true
   }).then(async () => {
-    const formData = {...toRaw(form)};
-    delete formData.draftId
-    delete formData.attachments
-    formData.createTime = dayjs().utc().format('YYYY-MM-DD HH:mm:ss');
-    const draftId = await db.value.draft.add({...formData})
-    db.value.att.add({draftId, attachments: toRaw(form.attachments)})
-    draftStore.refreshList++
-    show.value = false
-    await nextTick(() => {
-      resetForm()
-    })
+    await saveCurrentDraft()
   }).catch((action) => {
     if (action === 'cancel') {
       show.value = false

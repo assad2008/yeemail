@@ -28,6 +28,10 @@
 .PARAMETER SkipVerify
     跳过部署后的线上验证。
 
+.PARAMETER InitSecret
+    部署成功后调用 /api/init/<jwt_secret> 执行幂等数据库迁移（新增列/表）。
+    不传则跳过；包含 schema 变更的版本必须补一次，否则列表/收信会因缺列报错。
+
 .EXAMPLE
     .\deploy.ps1
     构建并发布，最多重试 6 次。
@@ -46,7 +50,8 @@ param(
     [string]$ConfigFile = 'wrangler.toml',
     [string]$Message = '',
     [switch]$SkipBuild,
-    [switch]$SkipVerify
+    [switch]$SkipVerify,
+    [string]$InitSecret = ''
 )
 
 Set-StrictMode -Version Latest
@@ -287,6 +292,23 @@ try {
     # ---------------- 6. 线上验证
     $targetUrl = $null
     if ($customDomain) { $targetUrl = "https://$customDomain" } elseif ($workersDev) { $targetUrl = $workersDev }
+
+    if ($InitSecret) {
+        if (-not $targetUrl) {
+            Write-Warn '没有可用域名，跳过数据库初始化'
+        } else {
+            Write-Step '数据库初始化'
+            $initUrl = "$targetUrl/api/init/$([uri]::EscapeDataString($InitSecret))"
+            $initBody = (Get-HttpBody -Url $initUrl -TimeoutSeconds 90).Trim()
+            if ($initBody -eq 'success') {
+                Write-Ok '数据库迁移完成'
+            } else {
+                Write-Warn "数据库初始化未成功：$initBody"
+            }
+        }
+    } else {
+        Write-Warn '未提供 -InitSecret；若本次包含 schema 变更，请手动调用 /api/init/<jwt_secret>'
+    }
 
     if ($SkipVerify) {
         Write-Warn '已跳过线上验证'

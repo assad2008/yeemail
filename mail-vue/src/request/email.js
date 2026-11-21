@@ -13,6 +13,18 @@ export function emailLatest(emailId, accountId, allReceive) {
     return http.get('/email/latest', {params: {emailId, accountId, allReceive}, noMsg: true, timeout: 35 * 1000})
 }
 
+export function emailDetail(emailId) {
+    return http.get('/email/detail', {params: {emailId}, noMsg: true})
+}
+
+export function emailRaw(emailId) {
+    return http.get('/email/raw', {params: {emailId}, responseType: 'blob', noMsg: true})
+}
+
+export function emailThread(threadKey) {
+    return http.get('/email/thread', {params: {threadKey}, noMsg: true})
+}
+
 export function emailRead(emailIds) {
     return http.put('/email/read', {emailIds})
 }

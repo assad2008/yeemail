@@ -1,10 +1,11 @@
 import orm from '../entity/orm';
 import email from '../entity/email';
-import { emailListColumns, emailBriefColumns, EMAIL_LIST_TEXT_LEN } from '../lib/email-list-columns';
+import { emailListColumns, emailDetailColumns, emailBriefColumns, EMAIL_LIST_TEXT_LEN } from '../lib/email-list-columns';
 import { attConst, emailConst, isDel, settingConst } from '../const/entity-const';
 import { and, desc, eq, gt, inArray, notInArray, lt, count, asc, sql, ne, or, like, lte, gte } from 'drizzle-orm';
 import { star } from '../entity/star';
 import settingService from './setting-service';
+import r2Service from './r2-service';
 import accountService from './account-service';
 import BizError from '../error/biz-error';
 import emailUtils from '../utils/email-utils';
@@ -177,6 +178,90 @@ const emailService = {
 		}
 
 		return { list, total: totalRow.total, latestEmail };
+	},
+
+	// 单封详情：含邮件头、正文、附件，供按需打开邮件时使用。
+	async detail(c, params, userId) {
+		const emailId = Number(params.emailId);
+		if (!Number.isInteger(emailId) || emailId <= 0) {
+			throw new BizError(t('notExistData'));
+		}
+
+		const row = await orm(c).select({
+			...emailDetailColumns,
+			starId: star.starId
+		})
+			.from(email)
+			.leftJoin(
+				star,
+				and(
+					eq(star.emailId, email.emailId),
+					eq(star.userId, userId)
+				)
+			)
+			.where(and(
+				eq(email.emailId, emailId),
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.NORMAL)
+			))
+			.limit(1)
+			.get();
+
+		if (!row) {
+			throw new BizError(t('notExistData'));
+		}
+
+		row.isStar = row.starId != null ? 1 : 0;
+		row.listText = this.toListText(row);
+		row.attList = await attService.selectByEmailIds(c, [emailId]);
+		await proxyService.rewriteList(c, [row]);
+		return row;
+	},
+
+	// 同一 thread_key 下的邮件，按时间正序返回摘要，供会话视图使用。
+	async thread(c, params, userId) {
+		const key = String(params.threadKey || '').trim().slice(0, 255);
+		if (!key) {
+			return [];
+		}
+
+		let size = Number(params.size);
+		if (!Number.isInteger(size) || size <= 0) {
+			size = 50;
+		}
+		if (size > 100) {
+			size = 100;
+		}
+
+		const list = await orm(c).select({
+			...emailBriefColumns,
+			starId: star.starId
+		})
+			.from(email)
+			.leftJoin(
+				star,
+				and(
+					eq(star.emailId, email.emailId),
+					eq(star.userId, userId)
+				)
+			)
+			.where(and(
+				eq(email.userId, userId),
+				eq(email.threadKey, key),
+				eq(email.isDel, isDel.NORMAL)
+			))
+			.orderBy(asc(email.emailId))
+			.limit(size)
+			.all();
+
+		for (const item of list) {
+			item.isStar = item.starId != null ? 1 : 0;
+			item.listText = this.toListText(item);
+			delete item.text;
+			delete item.content;
+		}
+
+		return list;
 	},
 
 	toListText(item) {
@@ -368,9 +453,23 @@ const emailService = {
 			.run();
 	},
 
+	// 兼容尚未执行 /init 的旧库：缺列时退回不含新字段的插入，避免收信直接失败。
+	async insertEmail(c, values) {
+		try {
+			return await orm(c).insert(email).values(values).returning().get();
+		} catch (e) {
+			if (!/no such column|has no column named/i.test(String(e?.message || ''))) {
+				throw e;
+			}
+			const { threadKey, headers, rawKey, rawSize, ...legacyValues } = values;
+			console.warn('email schema not migrated yet: insert without thread_key/headers');
+			return orm(c).insert(email).values(legacyValues).returning().get();
+		}
+	},
+
 	receive(c, params, cidAttList, r2domain) {
 		params.content = this.imgReplace(params.content, cidAttList, r2domain)
-		return orm(c).insert(email).values({ ...params }).returning().get();
+		return this.insertEmail(c, { ...params });
 	},
 
 	normalizeAddressList(value) {
@@ -422,6 +521,9 @@ const emailService = {
 		bccEmail = bccEmail.filter(address => !takenAddress.has(address.toLowerCase()));
 
 		const { resendTokens, r2Domain, send, domainList } = await settingService.query(c);
+
+		// 草稿附件只存了对象存储 key，发送前解析成 base64。
+		attachments = await attService.resolveAttachments(c, attachments);
 
 		// 引用正文里的 /proxy?url= 还原成原始外链再发。
 		content = proxyService.restoreHtml(content);
@@ -554,6 +656,13 @@ const emailService = {
 			}
 		}
 
+		// 回复归入原邮件线程；新邮件/转发各自开一条线程。
+		const threadKey = sendType === 'reply'
+			? (emailRow.threadKey
+				|| emailUtils.normalizeMessageId(emailRow.messageId)
+				|| `local-${crypto.randomUUID()}`)
+			: `local-${crypto.randomUUID()}`;
+
 		// sendParams 用于渠道请求，saveParams 保留保存记录所需的账号、权限和附件数据。
 		const context = {
 			separate, allInternal, useCloudflareEmail, resendToken, sendParams,
@@ -562,6 +671,7 @@ const emailService = {
 				sendEmail: accountRow.email,
 				ccEmail, bccEmail,
 				messageId: emailRow.messageId,
+				threadKey,
 				sendType, useCloudflareEmail, roleRow, r2Domain,
 				imageDataList, attachments
 			}
@@ -686,7 +796,7 @@ const emailService = {
 			accountId, userId, name, subject, text, html, sendEmail, receiveEmail,
 			ccEmail = [], bccEmail = [],
 			providerId, messageId, sendType, useCloudflareEmail,
-			roleRow, r2Domain, attachments
+			roleRow, r2Domain, attachments, threadKey
 		} = params;
 		const imageDataList = params.imageDataList.map(item => ({
 			...item, contentId: `<${item.contentId.replace(/^<|>$/g, '')}>`
@@ -697,6 +807,7 @@ const emailService = {
 			status: useCloudflareEmail ? emailConst.status.DELIVERED : emailConst.status.SENT,
 			type: emailConst.type.SEND,
 			resendEmailId: providerId,
+			threadKey: threadKey || `local-${crypto.randomUUID()}`,
 			recipient: JSON.stringify(receiveEmail.map(address => ({ address, name: '' }))),
 			cc: JSON.stringify(ccEmail.map(address => ({ address, name: '' }))),
 			bcc: JSON.stringify(bccEmail.map(address => ({ address, name: '' })))
@@ -710,7 +821,7 @@ const emailService = {
 			await userService.incrUserSendCount(c, deliveredCount, userId);
 		}
 
-		const emailResult = await orm(c).insert(email).values(emailData).returning().get();
+		const emailResult = await this.insertEmail(c, emailData);
 
 		if (imageDataList.length > 0) {
 			await attService.saveArticleAtt(c, imageDataList, userId, accountId, emailResult.emailId);
@@ -1050,7 +1161,7 @@ const emailService = {
 
 		for (const emailData of receiveEmailList) {
 
-			const emailRow = await orm(c).insert(email).values(emailData).returning().get();
+			const emailRow = await this.insertEmail(c, emailData);
 			emailRowList.push(emailRow);
 			// 站内信同样：有 userId 推收件箱，无人收件只推全部邮件。
 			notifyMailWsFromContext(c, emailRow);
@@ -1236,10 +1347,23 @@ const emailService = {
 		emailIds = emailIds.split(',').map(Number);
 		await attService.removeByEmailIds(c, emailIds);
 		await starService.removeByEmailIds(c, emailIds);
+		await this.removeRawByEmailIds(c, emailIds);
 		await orm(c).delete(email).where(inArray(email.emailId, emailIds)).run();
 	},
 
 	async physicsDeleteUserIds(c, userIds) {
+		const rows = await orm(c).select({ rawKey: email.rawKey }).from(email)
+			.where(inArray(email.userId, userIds))
+			.all();
+		const keys = rows.map(row => row.rawKey).filter(Boolean);
+		if (keys.length > 0) {
+			try {
+				await r2Service.delete(c, keys);
+			} catch (e) {
+				console.error('删除用户原始邮件失败:', e);
+			}
+		}
+
 		await attService.removeByUserIds(c, userIds);
 		await orm(c).delete(email).where(inArray(email.userId, userIds)).run();
 	},
@@ -1512,13 +1636,134 @@ const emailService = {
 		}
 
 		await attService.removeByEmailIds(c, emailIds);
+		await this.removeRawByEmailIds(c, emailIds);
 
 		await orm(c).delete(email).where(conditions.length > 1 ? and(...conditions) : conditions[0]).run();
 	},
 
 	async physicsDeleteByAccountId(c, accountId) {
+		const rows = await orm(c).select({ rawKey: email.rawKey }).from(email)
+			.where(eq(email.accountId, accountId))
+			.all();
+		const keys = rows.map(row => row.rawKey).filter(Boolean);
+		if (keys.length > 0) {
+			try {
+				await r2Service.delete(c, keys);
+			} catch (e) {
+				console.error('删除邮箱原始邮件失败:', e);
+			}
+		}
+
 		await attService.removeByAccountId(c, accountId);
 		await orm(c).delete(email).where(eq(email.accountId, accountId)).run();
+	},
+
+	// 规则命中后统一更新状态（软删除 / 标已读），返回更新后的行。
+	async applyRuleState(c, emailId, patch) {
+		if (!patch || Object.keys(patch).length === 0) {
+			return null;
+		}
+		return orm(c).update(email).set(patch).where(eq(email.emailId, emailId)).returning().get();
+	},
+
+	async setRaw(c, emailId, key, size) {
+		return orm(c).update(email).set({
+			rawKey: key,
+			rawSize: size
+		}).where(eq(email.emailId, emailId)).returning().get();
+	},
+
+	// 鉴权下载原始邮件：只返回属于当前用户且未删除的邮件。
+	async rawInfo(c, params, userId) {
+		const emailId = Number(params.emailId);
+		if (!Number.isInteger(emailId) || emailId <= 0) {
+			throw new BizError(t('notExistData'));
+		}
+
+		const row = await orm(c).select({
+			emailId: email.emailId,
+			subject: email.subject,
+			rawKey: email.rawKey,
+			rawSize: email.rawSize
+		}).from(email).where(and(
+			eq(email.emailId, emailId),
+			eq(email.userId, userId),
+			eq(email.isDel, isDel.NORMAL)
+		)).get();
+
+		if (!row?.rawKey) {
+			throw new BizError(t('rawNotAvailable'));
+		}
+
+		const obj = await r2Service.getObj(c, row.rawKey);
+		if (!obj) {
+			throw new BizError(t('rawNotAvailable'));
+		}
+
+		return { row, obj };
+	},
+
+	async removeRawByEmailIds(c, emailIds) {
+		if (!emailIds?.length) {
+			return;
+		}
+
+		const rows = await orm(c).select({ rawKey: email.rawKey }).from(email)
+			.where(inArray(email.emailId, emailIds))
+			.all();
+		const keys = rows.map(row => row.rawKey).filter(Boolean);
+		if (keys.length === 0) {
+			return;
+		}
+
+		try {
+			await r2Service.delete(c, keys);
+		} catch (e) {
+			console.error('删除原始邮件失败:', e);
+		}
+	},
+
+	// 按 raw_email_days 清理过期的原始 MIME；只清对象和 raw_key，不删邮件。
+	async cleanupRawEmails(c) {
+		const days = Number(c.env.raw_email_days);
+		if (!Number.isFinite(days) || days <= 0) {
+			return;
+		}
+
+		const cutoff = dayjs().subtract(days, 'day').format('YYYY-MM-DD HH:mm:ss');
+		const batchSize = 100;
+
+		for (let round = 0; round < 10; round++) {
+			const rows = await orm(c).select({
+				emailId: email.emailId,
+				rawKey: email.rawKey
+			}).from(email).where(and(
+				ne(email.rawKey, ''),
+				lt(email.createTime, cutoff)
+			)).limit(batchSize).all();
+
+			if (rows.length === 0) {
+				break;
+			}
+
+			const keys = rows.map(row => row.rawKey).filter(Boolean);
+			if (keys.length > 0) {
+				try {
+					await r2Service.delete(c, keys);
+				} catch (e) {
+					console.error('清理原始邮件失败:', e);
+				}
+			}
+
+			await orm(c).update(email).set({
+				rawKey: '',
+				rawSize: 0
+			}).where(inArray(email.emailId, rows.map(row => row.emailId))).run();
+
+			if (rows.length < batchSize) {
+				break;
+			}
+		}
 	},
 
 	async read(c, params, userId) {

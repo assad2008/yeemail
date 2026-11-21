@@ -14,6 +14,37 @@ app.get('/email/latest', async (c) => {
 	return c.json(result.ok(list));
 });
 
+app.get('/email/thread', async (c) => {
+	const list = await emailService.thread(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(list));
+});
+
+app.get('/email/detail', async (c) => {
+	const data = await emailService.detail(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.get('/email/raw', async (c) => {
+	const { row, obj } = await emailService.rawInfo(c, c.req.query(), userContext.getUserId(c));
+	const subject = String(row.subject || 'message')
+		.replace(/[^\x20-\x7E]/g, '_')
+		.replace(/["\\\r\n]/g, '')
+		.trim()
+		.slice(0, 80) || 'message';
+
+	const headers = new Headers({
+		'Content-Type': 'message/rfc822',
+		'Content-Disposition': `attachment; filename="${subject}.eml"`,
+		'Cache-Control': 'private, no-store',
+		'X-Content-Type-Options': 'nosniff'
+	});
+	if (row.rawSize > 0) {
+		headers.set('Content-Length', String(row.rawSize));
+	}
+
+	return new Response(obj.body, { headers });
+});
+
 app.delete('/email/delete', async (c) => {
 	await emailService.delete(c, c.req.query(), userContext.getUserId(c));
 	return c.json(result.ok());

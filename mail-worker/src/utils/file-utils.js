@@ -28,6 +28,15 @@ const fileUtils = {
 		return bytes;
 	},
 
+	uint8ArrayToBase64(bytes) {
+		let binary = '';
+		const chunkSize = 0x8000;
+		for (let i = 0; i < bytes.length; i += chunkSize) {
+			binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+		}
+		return btoa(binary);
+	},
+
 	/**
 	 * 将 Base64 数据转换为 File 对象（自动识别 MIME 类型和文件扩展名）
 	 * @param {string} base64Data 带有 data: 前缀的 base64 数据

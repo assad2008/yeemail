@@ -15,8 +15,15 @@ function sqlStripWhitespace(column) {
 		'> <', '><'))`;
 }
 
-/** 完整查询：全部字段 */
-export const emailListColumns = getTableColumns(email);
+/** 完整查询：详情接口用，含 headers；不返回内部 raw_key */
+export const emailDetailColumns = Object.fromEntries(
+	Object.entries(getTableColumns(email)).filter(([key]) => key !== 'rawKey')
+);
+
+/** 列表完整查询：除 headers/raw_key 外的全部字段，避免列表响应携带大字段和内部 key */
+export const emailListColumns = Object.fromEntries(
+	Object.entries(emailDetailColumns).filter(([key]) => key !== 'headers')
+);
 
 /** 摘要查询：列表 + 详情头部；有 text 则不读 content，没有才查 content（去空白），响应里不返回 content */
 export const emailBriefColumns = {
@@ -32,6 +39,7 @@ export const emailBriefColumns = {
 	status: email.status,
 	message: email.message,
 	unread: email.unread,
+	threadKey: email.threadKey,
 	createTime: email.createTime,
 	isDel: email.isDel,
 	content: sql`CASE WHEN trim(coalesce(${email.text}, '')) != '' THEN NULL ELSE ${sqlStripWhitespace(email.content)} END`.as('content'),

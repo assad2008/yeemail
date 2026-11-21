@@ -18,6 +18,12 @@ http.interceptors.response.use((res) => {
 
         return new Promise((resolve, reject) => {
 
+            // blob 下载（如原始邮件 .eml）不按 JSON 协议解析。
+            if (res.config.responseType === 'blob') {
+                resolve(res.data)
+                return
+            }
+
             const noMsg = res.config.noMsg;
             const data = res.data
 

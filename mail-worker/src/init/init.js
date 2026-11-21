@@ -25,6 +25,11 @@ const dbInit = {
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
 		await this.v3_7DB(c);
+		await this.v3_8DB(c);
+		await this.v3_9DB(c);
+		await this.v4_0DB(c);
+		await this.v4_1DB(c);
+		await this.v4_2DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
@@ -45,6 +50,164 @@ const dbInit = {
 			await c.env.db.batch([
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN login_verify INTEGER NOT NULL DEFAULT 1`),
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN login_verify_count INTEGER NOT NULL DEFAULT 1`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 4.2：发件箱（定时发送 / 失败重试）
+	async v4_2DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS outbox (
+						outbox_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+						user_id INTEGER NOT NULL,
+						account_id INTEGER NOT NULL DEFAULT 0,
+						status TEXT NOT NULL DEFAULT 'pending',
+						subject TEXT NOT NULL DEFAULT '',
+						recipient TEXT NOT NULL DEFAULT '[]',
+						scheduled_at DATETIME NOT NULL,
+						next_attempt_at DATETIME NOT NULL,
+						attempts INTEGER NOT NULL DEFAULT 0,
+						max_attempts INTEGER NOT NULL DEFAULT 3,
+						payload TEXT NOT NULL DEFAULT '{}',
+						result TEXT NOT NULL DEFAULT '',
+						last_error TEXT NOT NULL DEFAULT '',
+						create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_outbox_due ON outbox(status, next_attempt_at, outbox_id)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_outbox_user ON outbox(user_id, create_time)`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 4.1：原始 MIME 存储（可选，按 raw_email_days 保留）
+	async v4_1DB(c) {
+		for (const sql of [
+			`ALTER TABLE email ADD COLUMN raw_key TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE email ADD COLUMN raw_size INTEGER NOT NULL DEFAULT 0`
+		]) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (e) {
+				console.warn(`sql skip:${e.message}`);
+			}
+		}
+
+		try {
+			await c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_raw ON email(create_time) WHERE raw_key <> ''`).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 4.0：用户收信规则
+	async v4_0DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS mail_rule (
+						rule_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+						user_id INTEGER NOT NULL,
+						name TEXT NOT NULL DEFAULT '',
+						enabled INTEGER NOT NULL DEFAULT 1,
+						match_type TEXT NOT NULL DEFAULT 'all',
+						conditions TEXT NOT NULL DEFAULT '[]',
+						actions TEXT NOT NULL DEFAULT '[]',
+						stop INTEGER NOT NULL DEFAULT 0,
+						sort INTEGER NOT NULL DEFAULT 0,
+						create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_mail_rule_user_sort ON mail_rule(user_id, enabled, sort, rule_id)`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 3.9：服务端草稿
+	async v3_9DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS draft (
+						draft_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+						user_id INTEGER NOT NULL,
+						client_id TEXT NOT NULL DEFAULT '',
+						account_id INTEGER NOT NULL DEFAULT 0,
+						receive_email TEXT NOT NULL DEFAULT '[]',
+						cc_email TEXT NOT NULL DEFAULT '[]',
+						bcc_email TEXT NOT NULL DEFAULT '[]',
+						subject TEXT NOT NULL DEFAULT '',
+						content TEXT NOT NULL DEFAULT '',
+						text TEXT NOT NULL DEFAULT '',
+						many_type TEXT NOT NULL DEFAULT 'together',
+						send_type TEXT NOT NULL DEFAULT '',
+						reply_email_id INTEGER NOT NULL DEFAULT 0,
+						attachments TEXT NOT NULL DEFAULT '[]',
+						create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_draft_user_update ON draft(user_id, update_time)`),
+				c.env.db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_draft_user_client ON draft(user_id, client_id) WHERE client_id <> ''`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 3.8：邮件头 + 会话线程键 + 通讯录
+	async v3_8DB(c) {
+		for (const sql of [
+			`ALTER TABLE email ADD COLUMN thread_key TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE email ADD COLUMN headers TEXT NOT NULL DEFAULT ''`
+		]) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (e) {
+				console.warn(`sql skip:${e.message}`);
+			}
+		}
+
+		try {
+			await c.env.db.prepare(`
+				UPDATE email
+				SET thread_key = COALESCE(
+					NULLIF(lower(trim(replace(replace(message_id, '<', ''), '>', ''))), ''),
+					'legacy-' || email_id
+				)
+				WHERE thread_key IS NULL OR thread_key = ''
+			`).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS contact (
+						contact_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+						user_id INTEGER NOT NULL,
+						email TEXT NOT NULL,
+						name TEXT NOT NULL DEFAULT '',
+						remark TEXT NOT NULL DEFAULT '',
+						group_name TEXT NOT NULL DEFAULT '',
+						create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_contact_user_email ON contact(user_id, email COLLATE NOCASE)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_contact_user_update ON contact(user_id, update_time)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_thread ON email(user_id, thread_key, email_id)`)
 			]);
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);

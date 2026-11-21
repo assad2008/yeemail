@@ -18,6 +18,12 @@
           </button>
         </el-tooltip>
 
+        <el-tooltip :content="$t('downloadRaw')" placement="bottom" :show-after="400">
+          <button type="button" class="bar-icon-btn" @click="downloadRaw" :aria-label="$t('downloadRaw')">
+            <Icon icon="system-uicons:push-down" width="17" height="17"/>
+          </button>
+        </el-tooltip>
+
         <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="400">
           <button type="button" class="bar-icon-btn bar-icon-danger" @click="handleDelete" :aria-label="$t('delete')">
             <Icon icon="uiw:delete" width="15" height="15"/>
@@ -143,7 +149,7 @@ import ShadowHtml from '@/components/shadow-html/index.vue'
 import { computed, reactive, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { emailDelete, emailRead } from "@/request/email.js";
+import { emailDelete, emailRaw, emailRead } from "@/request/email.js";
 import { Icon } from "@iconify/vue";
 import { useEmailStore } from "@/store/email.js";
 import { useAccountStore } from "@/store/account.js";
@@ -238,6 +244,39 @@ async function copySenderEmail(addr) {
       type: 'error',
       plain: true,
     })
+  }
+}
+
+async function downloadRaw() {
+  if (!email.value?.emailId) {
+    return
+  }
+
+  try {
+    const blob = await emailRaw(email.value.emailId)
+    if (blob.type?.includes('application/json')) {
+      const text = await blob.text()
+      let message = t('rawDownloadFail')
+      try {
+        message = JSON.parse(text)?.message || message
+      } catch (e) {
+      }
+      throw new Error(message)
+    }
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    const name = String(email.value.subject || 'message')
+        .replace(/[\\/:*?"<>|]/g, '_')
+        .slice(0, 80) || 'message'
+    link.href = url
+    link.download = `${name}.eml`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (e) {
+    console.error(e)
+    ElMessage({ message: e?.message || t('rawDownloadFail'), type: 'error', plain: true })
   }
 }
 
