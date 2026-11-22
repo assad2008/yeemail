@@ -2,7 +2,7 @@ import orm from '../entity/orm';
 import { star } from '../entity/star';
 import emailService from './email-service';
 import BizError from '../error/biz-error';
-import { and, desc, eq, lt, sql, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, lt, sql, inArray } from 'drizzle-orm';
 import email from '../entity/email';
 import { emailListColumns, emailBriefColumns } from '../lib/email-list-columns';
 import { isDel } from '../const/entity-const';
@@ -44,12 +44,14 @@ const starService = {
 	},
 
 	async list(c, params, userId) {
-		let { emailId, size, full } = params;
+		let { emailId, page, size, full } = params;
 		emailId = Number(emailId) || 0;
+		page = Number(page);
 		size = Number(size);
+		const usePage = Number.isInteger(page) && page >= 1;
 		// LIMIT -1 / NULL 会退化成“返回全部”，这里统一钳到 1..50。
 		if (!Number.isInteger(size) || size <= 0) {
-			size = 20;
+			size = usePage ? 15 : 20;
 		}
 		if (size > 50) {
 			size = 50;
@@ -57,20 +59,34 @@ const starService = {
 		full = Number(full) === 1;
 		const columns = full ? emailListColumns : emailBriefColumns;
 
-		const list = await orm(c).select({
+		const baseConditions = [
+			eq(star.userId, userId),
+			eq(email.isDel, isDel.NORMAL)
+		];
+		const listConditions = !usePage && emailId
+			? [...baseConditions, lt(star.emailId, emailId)]
+			: baseConditions;
+
+		const query = orm(c).select({
 			isStar: sql`1`.as('isStar'),
 			starId: star.starId,
 			...columns
 		}).from(star)
 			.leftJoin(email, eq(email.emailId, star.emailId))
-			.where(
-				and(
-					eq(star.userId, userId),
-					eq(email.isDel, isDel.NORMAL),
-					emailId ? lt(star.emailId, emailId) : undefined))
-			.orderBy(desc(star.emailId))
-			.limit(size)
-			.all();
+			.where(and(...listConditions))
+			.orderBy(desc(star.emailId));
+
+		const listQuery = usePage
+			? query.limit(size).offset((page - 1) * size).all()
+			: query.limit(size).all();
+
+		const totalQuery = orm(c).select({ total: count() })
+			.from(star)
+			.leftJoin(email, eq(email.emailId, star.emailId))
+			.where(and(...baseConditions))
+			.get();
+
+		const [list, totalRow] = await Promise.all([listQuery, totalQuery]);
 
 		if (full) {
 			const emailIds = list.map(item => item.emailId);
@@ -88,7 +104,7 @@ const starService = {
 			});
 		}
 
-		return { list };
+		return { list, total: Number(totalRow?.total ?? 0) };
 	},
 	async removeByEmailIds(c, emailIds) {
 		await orm(c).delete(star).where(inArray(star.emailId, emailIds)).run();

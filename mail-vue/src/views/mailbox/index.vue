@@ -1,21 +1,58 @@
 <template>
+  <emailPaginatedList
+    v-if="isArchive"
+    ref="archiveListRef"
+    type="archive"
+    :cancel-success="cancelStar"
+    :star-success="addStar"
+    :star-add="starAdd"
+    :star-cancel="starCancel"
+    :get-email-list="getArchiveEmailList"
+    :email-delete="emailDelete"
+    :email-read="emailRead"
+    :email-archive="archiveMail"
+    :thread="emailStore.threadMode"
+    :archived-mode="true"
+    :show-star="true"
+    :show-labels="true"
+    :show-unread="true"
+    :highlight-text="emailStore.searchParams.text"
+    :empty-text="$t('archiveEmptyHint')"
+    @jump="jumpContent"
+  >
+    <template #actions>
+      <el-tooltip :content="$t('conversationView')" placement="bottom" :show-after="400">
+        <button
+          type="button"
+          class="icon-btn"
+          :class="{ 'is-active': emailStore.threadMode }"
+          :aria-label="$t('conversationView')"
+          @click="emailStore.setThreadMode(!emailStore.threadMode)"
+        >
+          <Icon icon="mdi:message-text-outline" width="17" height="17" />
+        </button>
+      </el-tooltip>
+    </template>
+  </emailPaginatedList>
+
   <emailScroll
+    v-else
     ref="scroll"
     :type="mailboxType"
     :cancel-success="cancelStar"
     :star-success="addStar"
     :star-add="starAdd"
     :star-cancel="starCancel"
-    :getEmailList="getEmailList"
+    :getEmailList="getLabelEmailList"
     :emailDelete="emailDelete"
     :email-read="emailRead"
     :email-archive="archiveMail"
     :thread="emailStore.threadMode"
-    :archived-mode="isArchive"
+    :archived-mode="false"
     :show-labels="true"
     :show-unread="true"
     :highlight-text="emailStore.searchParams.text"
-    :empty-text="isArchive ? $t('archiveEmptyHint') : $t('labelMailboxEmpty')"
+    :empty-text="$t('labelMailboxEmpty')"
     actionLeft="4px"
     @jump="jumpContent"
   >
@@ -31,16 +68,17 @@
           <Icon icon="mdi:message-text-outline" width="17" height="17" />
         </button>
       </el-tooltip>
-      <span class="mailbox-title" v-if="!isArchive && currentLabel">{{ currentLabel.name }}</span>
+      <span class="mailbox-title" v-if="currentLabel">{{ currentLabel.name }}</span>
     </template>
   </emailScroll>
 </template>
 
 <script setup>
-import { computed, defineOptions, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineOptions, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Icon } from '@iconify/vue'
 import emailScroll from '@/components/email-scroll/index.vue'
+import emailPaginatedList from '@/components/email-paginated-list/index.vue'
 import { useEmailStore } from '@/store/email.js'
 import { useAccountStore } from '@/store/account.js'
 import { useLabelStore } from '@/store/label.js'
@@ -57,18 +95,34 @@ const emailStore = useEmailStore()
 const accountStore = useAccountStore()
 const labelStore = useLabelStore()
 const route = useRoute()
-const scroll = ref({})
+const scroll = ref(null)
+const archiveListRef = ref(null)
 let unsubscribe = null
 let refreshTimer = null
+let activated = false
 
-const isArchive = computed(() => route.name === 'archive')
-const mailboxType = computed(() => (isArchive.value ? 'archive' : 'label'))
-const labelId = computed(() => Number(route.params.labelId) || 0)
+// 仅在真正处于归档/标签路由时更新模式，避免跳转详情页（keep-alive 后台）时误切换分支。
+const activeMode = ref(route.name === 'archive' ? 'archive' : 'label')
+const activeLabelId = ref(Number(route.params.labelId) || 0)
+
+const isArchive = computed(() => activeMode.value === 'archive')
+const mailboxType = computed(() => activeMode.value)
+const labelId = computed(() => activeLabelId.value)
 const currentLabel = computed(() => labelStore.labels.find(item => item.labelId === labelId.value) || null)
 
 onMounted(() => {
   labelStore.refresh()
   unsubscribe = onInboxMessage(() => scheduleRefresh())
+})
+
+onActivated(() => {
+  if (!activated) {
+    activated = true
+    return
+  }
+  if (route.name === 'archive') {
+    archiveListRef.value?.reloadCurrentPage?.()
+  }
 })
 
 onBeforeUnmount(() => {
@@ -78,20 +132,61 @@ onBeforeUnmount(() => {
   unsubscribe?.()
 })
 
-watch(() => [route.name, labelId.value], () => {
-  if (!isArchive.value) {
-    labelStore.refresh()
+watch(
+  () => [route.name, route.params.labelId],
+  ([name, rawLabelId]) => {
+    if (name !== 'archive' && name !== 'label') return
+    const nextMode = name === 'archive' ? 'archive' : 'label'
+    const nextLabelId = Number(rawLabelId) || 0
+    const prevMode = activeMode.value
+    const prevLabelId = activeLabelId.value
+
+    activeMode.value = nextMode
+    activeLabelId.value = nextLabelId
+
+    if (nextMode === 'label') {
+      labelStore.refresh()
+      if (prevMode === 'label' && nextLabelId !== prevLabelId) {
+        scroll.value?.refreshList?.()
+      }
+    }
   }
-  scroll.value?.refreshList?.()
+)
+
+watch(() => emailStore.threadMode, () => {
+  if (route.name !== 'archive' && route.name !== 'label') return
+  if (isArchive.value) {
+    archiveListRef.value?.refreshList?.(true)
+  } else {
+    scroll.value?.refreshList?.()
+  }
 })
 
+watch(
+  () => emailStore.searchParams,
+  () => {
+    if (route.name !== 'archive' && route.name !== 'label') return
+    if (isArchive.value) {
+      archiveListRef.value?.refreshList?.(true)
+    } else {
+      scroll.value?.refreshList?.()
+    }
+  },
+  { deep: true }
+)
+
 function scheduleRefresh() {
+  if (route.name !== 'archive' && route.name !== 'label') return
   if (refreshTimer) {
     window.clearTimeout(refreshTimer)
   }
   refreshTimer = window.setTimeout(() => {
     refreshTimer = null
-    scroll.value?.refreshList?.()
+    if (isArchive.value) {
+      archiveListRef.value?.reloadCurrentPage?.()
+    } else {
+      scroll.value?.refreshList?.()
+    }
   }, 400)
 }
 
@@ -109,20 +204,27 @@ function jumpContent(email) {
   })
 }
 
-function getEmailList(emailId, size) {
+function getArchiveEmailList(page, size) {
   const accountId = accountStore.currentAccountId || 0
   const params = {
     ...emailStore.searchParams,
-    thread: emailStore.threadMode ? 1 : 0
+    archived: 1,
+    thread: emailStore.threadMode ? 1 : 0,
+    page,
   }
+  return emailStore.fetchList(full =>
+    emailList(accountId, 1, 0, 0, size, 0, full, params)
+  )
+}
 
-  if (isArchive.value) {
-    params.archived = 1
-  } else {
-    params.labelId = labelId.value
-    params.archived = ''
+function getLabelEmailList(emailId, size) {
+  const accountId = accountStore.currentAccountId || 0
+  const params = {
+    ...emailStore.searchParams,
+    labelId: labelId.value,
+    archived: '',
+    thread: emailStore.threadMode ? 1 : 0,
   }
-
   return emailStore.fetchList(full =>
     emailList(accountId, 1, emailId, 0, size, 0, full, params)
   )

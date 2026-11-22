@@ -817,6 +817,7 @@ const en = {
     forwardedFrom: 'Forwarded from {provider} ({email})',
     forwardReplyTo: 'Replies go to {email}',
     replyAsHint: 'This mail was forwarded from {source}; it will be answered with {send}',
+    pageRangeInfo: 'Showing {start}-{end} of {total}',
 }
 
 export default en

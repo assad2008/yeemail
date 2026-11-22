@@ -12,13 +12,14 @@ export function emailList(accountId, allReceive, emailId, timeSort, size, type, 
         starredOnly,
         hasAtt,
         domain,
-        thread
+        thread,
+        page
     } = searchParams
     return http.get('/email/list', {
         params: {
             accountId, allReceive, emailId, timeSort, size, type, full,
             searchType, text, startDate, endDate,
-            archived, labelId, unreadOnly, starredOnly, hasAtt, domain, thread
+            archived, labelId, unreadOnly, starredOnly, hasAtt, domain, thread, page
         }
     })
 }
@@ -53,8 +54,8 @@ export function emailAttPreview(attId) {
     return http.get('/email/attPreview', {params: {attId}, responseType: 'blob', noMsg: true})
 }
 
-export function emailTrashList(emailId, size, full) {
-    return http.get('/email/trashList', {params: {emailId, size, full}})
+export function emailTrashList(emailId, size, full, page) {
+    return http.get('/email/trashList', {params: {emailId, size, full, page}})
 }
 
 export function emailTrashRestore(emailIds) {

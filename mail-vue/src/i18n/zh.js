@@ -817,5 +817,6 @@ const zh = {
     forwardedFrom: '代收自 {provider}（{email}）',
     forwardReplyTo: '回复将发往 {email}',
     replyAsHint: '此邮件代收自 {source}，当前将使用 {send} 回复',
+    pageRangeInfo: '第 {start}-{end} 封，共 {total} 封',
 }
 export default zh

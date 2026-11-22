@@ -41,6 +41,7 @@ const emailService = {
 
 		let {
 			emailId,
+			page,
 			type,
 			accountId,
 			size,
@@ -63,10 +64,13 @@ const emailService = {
 		size = Number(size);
 		type = Number(type);
 		emailId = Number(emailId) || 0;
+		page = Number(page);
 		timeSort = Number(timeSort);
 		accountId = Number(accountId);
 		allReceive = Number(allReceive);
 		full = Number(full);
+
+		const usePage = Number.isInteger(page) && page >= 1;
 
 		if (isNaN(type)) {
 			type = 0;
@@ -76,8 +80,8 @@ const emailService = {
 			throw new BizError(t('emptyAccountId'));
 		}
 
-		if (isNaN(size)) {
-			size = 10;
+		if (!Number.isInteger(size) || size <= 0) {
+			size = usePage ? 15 : 10;
 		}
 
 		if (isNaN(full)) {
@@ -102,6 +106,7 @@ const emailService = {
 			allReceive,
 			emailId,
 			timeSort,
+			withCursor: !usePage,
 			text,
 			searchType,
 			startDate,
@@ -139,6 +144,7 @@ const emailService = {
 				type,
 				allReceive,
 				emailId,
+				page: usePage ? page : 0,
 				timeSort,
 				size,
 				full,
@@ -181,7 +187,9 @@ const emailService = {
 			query.orderBy(desc(email.emailId));
 		}
 
-		const listQuery = query.limit(size).all();
+		const listQuery = usePage
+			? query.limit(size).offset((page - 1) * size).all()
+			: query.limit(size).all();
 
 		const totalQuery = orm(c).select({ total: count() }).from(email)
 			.innerJoin(
@@ -359,6 +367,7 @@ const emailService = {
 			type,
 			allReceive,
 			emailId,
+			page,
 			timeSort,
 			size,
 			full,
@@ -373,6 +382,8 @@ const emailService = {
 			startDate,
 			endDate,
 		} = params;
+
+		const usePage = Number.isInteger(page) && page >= 1;
 
 		const filterParams = {
 			userId,
@@ -407,16 +418,16 @@ const emailService = {
 			.where(and(...filters))
 			.groupBy(email.threadKey);
 
-		if (emailId) {
+		if (!usePage && emailId) {
 			groupQuery = groupQuery.having(timeSort
 				? sql`${latestExpr} > ${emailId}`
 				: sql`${latestExpr} < ${emailId}`);
 		}
 
-		const groupQueryResult = groupQuery
-			.orderBy(timeSort ? asc(latestExpr) : desc(latestExpr))
-			.limit(size)
-			.all();
+		const orderedGroupQuery = groupQuery.orderBy(timeSort ? asc(latestExpr) : desc(latestExpr));
+		const groupQueryResult = usePage
+			? orderedGroupQuery.limit(size).offset((page - 1) * size).all()
+			: orderedGroupQuery.limit(size).all();
 
 		const totalQuery = orm(c).select({
 			total: sql`COUNT(DISTINCT ${email.threadKey})`.as('total')
@@ -746,14 +757,16 @@ const emailService = {
 
 	// 已删除（回收站）：只按用户过滤，不要求邮箱仍存在，便于清理已删除邮箱里的邮件。
 	async deletedList(c, params, userId) {
-		let { emailId, size, full } = params;
+		let { emailId, page, size, full } = params;
 
 		emailId = Number(emailId) || 0;
+		page = Number(page);
 		size = Number(size);
 		full = Number(full) === 1;
+		const usePage = Number.isInteger(page) && page >= 1;
 
 		if (!Number.isInteger(size) || size <= 0) {
-			size = 50;
+			size = usePage ? 15 : 50;
 		}
 		if (size > 50) {
 			size = 50;
@@ -766,13 +779,13 @@ const emailService = {
 		];
 
 		const countFilters = [...conditions];
-		if (emailId) {
+		if (!usePage && emailId) {
 			conditions.push(lt(email.emailId, emailId));
 		}
 
 		const columns = full ? emailListColumns : emailBriefColumns;
 
-		const listQuery = orm(c).select({
+		const query = orm(c).select({
 			...columns,
 			starId: star.starId
 		})
@@ -785,9 +798,11 @@ const emailService = {
 				)
 			)
 			.where(and(...conditions))
-			.orderBy(desc(email.emailId))
-			.limit(size)
-			.all();
+			.orderBy(desc(email.emailId));
+
+		const listQuery = usePage
+			? query.limit(size).offset((page - 1) * size).all()
+			: query.limit(size).all();
 
 		const totalQuery = orm(c).select({ total: count() }).from(email)
 			.where(and(...countFilters))
@@ -1975,19 +1990,22 @@ const emailService = {
 
 	async allList(c, params) {
 
-		let { emailId, size, name, subject, accountEmail, userEmail, type, timeSort, full, text, searchType, startDate, endDate } = params;
+		let { emailId, page, size, name, subject, accountEmail, userEmail, type, timeSort, full, text, searchType, startDate, endDate } = params;
 
 		size = Number(size);
 		emailId = Number(emailId) || 0;
+		page = Number(page);
 		timeSort = Number(timeSort);
 		full = Number(full);
+
+		const usePage = Number.isInteger(page) && page >= 1;
 
 		if (type === undefined) {
 			type = 'receive';
 		}
 
-		if (isNaN(size)) {
-			size = 10;
+		if (!Number.isInteger(size) || size <= 0) {
+			size = usePage ? 15 : 10;
 		}
 
 		if (size > 50) {
@@ -2000,8 +2018,8 @@ const emailService = {
 
 		full = full === 1;
 
-		const filters = this.allEmailListFilters({ emailId, name, subject, accountEmail, userEmail, type, timeSort, text, searchType, startDate, endDate });
-		const countFilters = this.allEmailListFilters({ emailId, name, subject, accountEmail, userEmail, type, timeSort, text, searchType, startDate, endDate, withCursor: false });
+		const filters = this.allEmailListFilters({ emailId, name, subject, accountEmail, userEmail, type, timeSort, withCursor: !usePage, text, searchType, startDate, endDate });
+		const countFilters = this.allEmailListFilters({ emailId, name, subject, accountEmail, userEmail, type, timeSort, withCursor: false, text, searchType, startDate, endDate });
 		const searchUser = Boolean(text?.trim() && searchType === 'user');
 		const columns = full ? emailListColumns : emailBriefColumns;
 
@@ -2027,7 +2045,9 @@ const emailService = {
 			query.orderBy(desc(email.emailId));
 		}
 
-		const listQuery = query.limit(size).all();
+		const listQuery = usePage
+			? query.limit(size).offset((page - 1) * size).all()
+			: query.limit(size).all();
 		const totalQuery = queryCount.get();
 		const latestEmailQuery = orm(c).select({
 			emailId: email.emailId,

@@ -561,10 +561,6 @@ function tryMarkRead() {
   const current = email.value
   if (!current?.emailId || current.unread !== EmailUnreadEnum.UNREAD) return
 
-  const full = emailStore.detailMap[current.emailId]
-  const detailReady = !!full || !!(current.content || current.text)
-  if (!detailReady) return
-
   readRequesting = true
   const emailId = current.emailId
   current.unread = EmailUnreadEnum.READ
@@ -572,11 +568,13 @@ function tryMarkRead() {
     emailStore.detailMap[emailId].unread = EmailUnreadEnum.READ
   }
   emailStore.markListRead(emailId)
+  // 先本地递减：标题/角标立即变化，不必等正文和未读数接口返回。
+  emailStore.adjustUnread(current.accountId, -1)
   emailRead([emailId])
     .catch(e => console.error(e))
     .finally(() => {
       readRequesting = false
-      // 已读写入完成后再拉角标：提前请求会拿到旧数字，导致角标总是"差一封"。
+      // 已读写入完成后再拉角标：以服务端结果校准本地乐观值。
       emailStore.refreshUnread(0)
       // 请求期间切换到另一封未读邮件时，那次标记会被 readRequesting 挡掉，这里补一次。
       tryMarkRead()
@@ -726,6 +724,7 @@ function markUnread() {
       emailStore.detailMap[current.emailId].unread = EmailUnreadEnum.UNREAD
     }
     emailStore.markListUnread(current.emailId)
+    emailStore.adjustUnread(current.accountId, 1)
     emailStore.refreshUnread(0)
     ElMessage({ message: t('markAsUnreadSuccess'), type: 'success', plain: true })
     router.back()

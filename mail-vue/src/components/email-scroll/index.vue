@@ -904,10 +904,25 @@ function markRead(payload, unread) {
     .finally(() => emailStore.refreshUnread(0))
 }
 
+// 本地乐观调整角标；会话模式下未读数是聚合值，交给服务端刷新校准。
+function adjustUnreadLocal(rows, unread) {
+  if (props.thread) return
+  rows.forEach(row => {
+    if (unread === 0) {
+      if (row.unread === EmailUnreadEnum.READ) {
+        emailStore.adjustUnread(row.accountId, 1)
+      }
+    } else if (row.unread === EmailUnreadEnum.UNREAD) {
+      emailStore.adjustUnread(row.accountId, -1)
+    }
+  })
+}
+
 const handleRead = (unread = 1) => {
   const rows = emailList.filter(item => item.checked)
   if (!rows.length) return
   const payload = buildPayload(rows)
+  adjustUnreadLocal(rows, unread)
   localRead(rows, unread);
   markRead(payload, unread)
 }
@@ -915,6 +930,7 @@ const handleRead = (unread = 1) => {
 function emailRead(row, unread = 1) {
   const rows = Array.isArray(row) ? row : [row]
   const payload = buildPayload(rows)
+  adjustUnreadLocal(rows, unread)
   localRead(rows, unread);
   if (unread === 0) {
     ElMessage({ message: t('markAsUnreadSuccess'), type: 'success', plain: true })
@@ -1595,7 +1611,9 @@ function renderHighlight(value) {
     display: flex;
     padding-left: 14px;
     padding-right: 6px;
+    align-items: center;
     justify-content: center;
+    align-self: center;
     height: auto;
     opacity: 0.45;
     transition: opacity 0.12s ease;
@@ -1612,13 +1630,6 @@ function renderHighlight(value) {
         background-color: var(--el-color-primary);
         border-color: var(--el-color-primary);
       }
-    }
-  }
-
-  .all-email-checkbox {
-    @media (min-width: 1367px) {
-      align-self: flex-start;
-      padding-top: 11px;
     }
   }
 

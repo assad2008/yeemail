@@ -98,6 +98,22 @@ export const useEmailStore = defineStore('email', {
                 console.error(e)
             }
         },
+        // 本地乐观调整未读角标：打开/标记邮件时立即反馈，随后由 fetchUnread 以服务端为准。
+        adjustUnread(accountId, delta = 0) {
+            const step = Number(delta)
+            if (!Number.isFinite(step) || step === 0) {
+                return
+            }
+            this.unreadTotal = Math.max(0, Number(this.unreadTotal || 0) + step)
+            const key = Number(accountId)
+            if (!key) {
+                return
+            }
+            this.unreadByAccount = {
+                ...this.unreadByAccount,
+                [key]: Math.max(0, Number(this.unreadByAccount?.[key] || 0) + step)
+            }
+        },
         fetchList(request) {
             return request(0).then(data => {
                 request(1).then(fullData => {
