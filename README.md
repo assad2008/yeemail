@@ -5,19 +5,6 @@
   一个域名，一套 Worker，即可运行多用户、多域名、带 AI 助手的邮箱系统。
 </p>
 
-<p align="center">
-  <a href="https://www.cloudflare.com/"><img src="https://img.shields.io/badge/Cloudflare-F38020?labelColor=F38020&amp;color=F38020&amp;logo=cloudflare&amp;logoColor=white" alt="Cloudflare" /></a>
-  <a href="https://developers.cloudflare.com/workers/"><img src="https://img.shields.io/badge/Cloudflare%20Workers-F38020?labelColor=404040&amp;logo=cloudflareworkers&amp;logoColor=white" alt="Cloudflare Workers" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT" /></a>
-</p>
-
-<p align="center">
-  <a href="README.md">简体中文</a> ·
-  <a href="README-en.md">English</a> ·
-  <a href="README-ja.md">日本語</a> ·
-  <a href="https://docs.skymail.ink">部署文档</a>
-</p>
-
 ---
 
 ## 简介
@@ -152,9 +139,17 @@ flowchart LR
 3. 仅投递给站内用户时，无需外部发信服务。
 4. 定时发送先写入 `outbox`，由 Cron 在到点后派发。
 
-## 快速开始
+## 部署
 
-> 需要更完整的部署步骤时，可以参考 [部署文档](https://docs.skymail.ink)；下面是与本仓库当前代码一致的部署流程。
+下面按「首次部署」的顺序说明，所有命令都来自本仓库，按步骤执行即可。已经创建好 Cloudflare 资源的项目，可以直接跳到第 5 步「构建与部署」。
+
+本仓库支持三种部署方式：
+
+| 方式 | 适用场景 | 说明 |
+| --- | --- | --- |
+| Wrangler CLI | 首次部署、本地手动部署 | 手动创建 D1 / KV / R2，再执行 `pnpm deploy` |
+| `deploy.ps1` | Windows 本地部署 | 自动构建、失败重试，可通过 `-InitSecret` 自动初始化 |
+| GitHub Actions | 配置后自动部署 | 需要配置 Cloudflare 凭据，详见第 5 步 |
 
 ### 前置条件
 
@@ -185,7 +180,7 @@ pnpm wrangler kv namespace create cloud-mail
 pnpm wrangler r2 bucket create cloud-mail
 ```
 
-记录每条命令输出的 `database_id` / `id`，下一步填入配置。
+记录每条命令输出的 `database_id` / `id`，下一步填入配置。仓库中的 `wrangler.toml` 带有示例资源 ID，必须替换成你刚创建的值，不能直接用于生产部署。
 
 ### 3. 修改 `mail-worker/wrangler.toml`
 
@@ -198,6 +193,8 @@ pnpm wrangler r2 bucket create cloud-mail
 | `[[r2_buckets]]` → `bucket_name` | R2 存储桶名称 |
 | `[vars]` → `domain` | 邮箱域名数组，例如 `["example.com"]` |
 | `[vars]` → `admin` | 超级管理员邮箱，建议使用 `domain` 中的域名 |
+
+`domain`、`admin` 和 `[[routes]]` 中的示例值都要替换成你自己的域名与邮箱。
 
 最小改动示例：
 
@@ -242,7 +239,7 @@ pnpm wrangler secret put jwt_secret
 
 `jwt_secret` 建议使用 32 位以上的随机字符串，并避免包含 `?`、`%`、`#`、`/`、`\` 等字符。
 
-### 5. 构建与部署
+### 5. 构建与部署（三选一）
 
 **方式一：Wrangler**
 
@@ -251,7 +248,11 @@ pnpm wrangler secret put jwt_secret
 pnpm deploy
 ```
 
-`wrangler.toml` 中的 `[build]` 会先安装 `mail-vue` 依赖，把前端构建到 `mail-worker/dist`，然后上传 Worker 与静态资源。
+`wrangler.toml` 中的 `[build]` 会先安装 `mail-vue` 依赖，把前端构建到 `mail-worker/dist`，然后上传 Worker 与静态资源。部署成功后终端会输出 `*.workers.dev` 地址和自定义域名；查看实时日志：
+
+```bash
+pnpm wrangler tail
+```
 
 **方式二：Windows 一键脚本**
 
@@ -278,7 +279,11 @@ pnpm deploy
 
 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`NAME`、`CUSTOM_DOMAIN`、`DOMAIN`（JSON 数组字符串）、`ADMIN`、`PASSWORD`、`JWT_SECRET`，以及可选的 `D1_DATABASE_ID`、`KV_NAMESPACE_ID`、`R2_BUCKET_NAME`、`AI_MODEL`、`EMAIL`、`ANALYSIS_CACHE`。
 
+`CLOUDFLARE_API_TOKEN` 需要具备 Workers Scripts、D1、KV、R2 的编辑权限；`CLOUDFLARE_ACCOUNT_ID` 可以在 Cloudflare 控制台的账户概览或 Workers 页面地址中找到。
+
 未提供 D1 / KV ID 时，工作流会尝试自动创建对应资源。
+
+> GitHub Actions 方式会按 `wrangler-action.toml` 的模板把 `PASSWORD`、`JWT_SECRET` 写入普通变量。对密钥管理要求较高时，建议使用前两种方式，并在首次部署后通过 `pnpm wrangler secret put` 保存这些值。
 
 > **注意**：`/api/init` 现在只接受 `x-init-secret` 请求头。如果工作流中的初始化步骤仍是把密钥拼在路径里的旧写法，请改为：
 >
@@ -295,6 +300,10 @@ curl -H "x-init-secret: <你的 jwt_secret>" https://mail.example.com/api/init
 ```
 
 返回 `success` 即表示完成。该接口是幂等的，会创建缺失的表、索引和默认角色，并使用 `admin` + `password` 创建管理员账号。
+
+- 自定义域名还没生效时，可以先用 Wrangler 输出的 `https://<worker>.<subdomain>.workers.dev/api/init`。
+- 返回 `❌ JWT secret mismatch` 表示请求头里的值与 Worker 的 `jwt_secret` 不一致。
+- Windows PowerShell 中如果 `curl` 被解析成别名，请改用 `curl.exe`。
 
 每次升级包含数据库结构变更的版本后，都需要重新调用一次，否则可能出现 `no such column` 之类的错误。
 
@@ -313,6 +322,8 @@ curl -H "x-init-secret: <你的 jwt_secret>" https://mail.example.com/api/init
 - **仅站内互发**：不需要任何外部发信服务。
 - **站外转发**：保留 `[[send_email]] name = "forward"` 绑定。
 
+> Cloudflare Email Sending 未对账号开放时，直接使用 Resend 即可；只做收信或站内互发则不需要外部发信服务。
+
 SPF、DKIM、DMARC 等 DNS 记录请按所选发信服务商的文档配置，避免重复 SPF 记录。
 
 ### 8. 登录并完成站点配置
@@ -324,6 +335,26 @@ SPF、DKIM、DMARC 等 DNS 记录请按所选发信服务商的文档配置，�
 - 角色与权限、发信额度、AI 额度
 - Telegram、Webhook、Resend
 - AI 引擎、模型、入站分析与每日上限
+
+### 9. 部署检查
+
+- 访问 `https://mail.example.com`，页面与登录页正常加载。
+- `/api/init` 返回 `success`，且 `pnpm wrangler tail` 没有持续报错。
+- 能用 `admin` 邮箱和 `password` 登录。
+- 创建第二个邮箱账号后，站内互发邮件成功。
+- 从外部邮箱向你的域名发信，能在收件箱看到。
+- 需要发信时，确认 Cloudflare Email Sending 或对应域名的 Resend Token 已生效。
+
+### 10. 更新部署
+
+```bash
+git pull
+cd mail-worker
+pnpm install
+pnpm deploy
+```
+
+部署完成后重新调用一次 `/api/init`。使用 `deploy.ps1` 时加上 `-InitSecret` 可以自动完成这一步。
 
 ## 配置参考
 
@@ -594,17 +625,6 @@ pnpm check:i18n        # 校验中英文案是否对齐
 **部署时报 `fetch failed` / `timed out`**
 
 多为本机到 Cloudflare API 的网络波动。可重试，或使用 `deploy.ps1` 复用同一份构建产物重试；CI 场景可改用 `wrangler-action.toml`。
-
-**升级到新版本**
-
-```bash
-git pull
-cd mail-worker
-pnpm install
-pnpm deploy
-```
-
-部署完成后调用一次 `/api/init`，执行新增的表与字段迁移。
 
 **修改 `jwt_secret` 后所有人都掉线了**
 
