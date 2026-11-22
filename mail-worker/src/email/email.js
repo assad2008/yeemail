@@ -86,7 +86,7 @@ export async function email(message, env, ctx) {
 				return;
 			}
 
-			if(roleService.isBanEmail(banEmail, email.from.address)) {
+			if(roleService.isBanEmail(banEmail, email.from?.address || '')) {
 				message.setReject('The recipient is disabled from receiving emails.');
 				return;
 			}
@@ -231,9 +231,10 @@ export async function email(message, env, ctx) {
 
 function checkBlock(blackSubjectStr, blackContentStr, blackFromStr, email) {
 
-	const blackFromList = blackFromStr ? blackFromStr.split(',') : []
-	const blackContentList = blackContentStr ? blackContentStr.split(',') : []
-	const blackSubjectList = blackSubjectStr ? blackSubjectStr.split(',') : []
+	// 空项必须过滤：任何一个 '' 都会让 includes('') 恒为 true，把全站邮件拒收。
+	const blackFromList = blackFromStr ? blackFromStr.split(',').map(item => item.trim()).filter(Boolean) : []
+	const blackContentList = blackContentStr ? blackContentStr.split(',').map(item => item.trim()).filter(Boolean) : []
+	const blackSubjectList = blackSubjectStr ? blackSubjectStr.split(',').map(item => item.trim()).filter(Boolean) : []
 
 	for (const blackSubject of blackSubjectList) {
 		if (email.subject?.includes(blackSubject)) {
@@ -247,9 +248,14 @@ function checkBlock(blackSubjectStr, blackContentStr, blackFromStr, email) {
 		}
 	}
 
-	for (const blackFrom of blackFromList) {
-		if (email.from.address === blackFrom || emailUtils.getDomain(email.from.address) === blackFrom) {
-			return true
+	// 没有 From 的退信/DSN 不能在这里崩掉整个收信流程。
+	const fromAddress = email.from?.address || '';
+
+	if (fromAddress) {
+		for (const blackFrom of blackFromList) {
+			if (fromAddress === blackFrom || emailUtils.getDomain(fromAddress) === blackFrom) {
+				return true
+			}
 		}
 	}
 

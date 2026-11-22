@@ -15,7 +15,6 @@ const exclude = [
 	'/setting/websiteConfig',
 	'/webhooks',
 	'/init',
-	'/public/genToken',
 	'/telegram',
 	'/test',
 	'/oauth'
@@ -23,6 +22,8 @@ const exclude = [
 
 const requirePerms = [
 	'/email/send',
+	'/outbox/schedule',
+	'/outbox/retry',
 	'/email/delete',
 	'/email/trashRestore',
 	'/email/trashDelete',
@@ -68,7 +69,7 @@ const requirePerms = [
 
 const premKey = {
 	'email:delete': ['/email/delete', '/email/trashRestore', '/email/trashDelete', '/email/trashClear'],
-	'email:send': ['/email/send'],
+	'email:send': ['/email/send', '/outbox/schedule', '/outbox/retry'],
 	'account:add': ['/account/add'],
 	'account:query': ['/account/list'],
 	'account:delete': ['/account/delete'],

@@ -9,6 +9,7 @@ import { t } from '../i18n/i18n';
 import emailService from './email-service';
 import accountService from './account-service';
 import constant from '../const/constant';
+import { chunkForBind } from '../lib/d1-limit';
 
 const MAX_CONTENT = 1_000_000;
 const MAX_PAYLOAD = 1_500_000;
@@ -184,11 +185,14 @@ const outboxService = {
 			return;
 		}
 
-		await orm(c).delete(outbox).where(and(
-			eq(outbox.userId, userId),
-			inArray(outbox.outboxId, ids),
-			inArray(outbox.status, ['pending', 'failed'])
-		)).run();
+		// userId + outboxIds + 2 个 status，按 100 上限分片删除。
+		for (const chunk of chunkForBind(ids, 1, 3)) {
+			await orm(c).delete(outbox).where(and(
+				eq(outbox.userId, userId),
+				inArray(outbox.outboxId, chunk),
+				inArray(outbox.status, ['pending', 'failed'])
+			)).run();
+		}
 	},
 
 	async retry(c, params, userId) {

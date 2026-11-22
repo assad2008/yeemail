@@ -1,35 +1,67 @@
 import BizError from "../error/biz-error";
 import orm from "../entity/orm";
 import {oauth} from "../entity/oauth";
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import userService from "./user-service";
 import loginService from "./login-service";
 import cryptoUtils from "../utils/crypto-utils";
 import settingService from "./setting-service";
+import jwtUtils from "../utils/jwt-utils";
 import {t} from '../i18n/i18n';
+
+// 绑定凭证：由后端在 OAuth 回调里签发，客户端无法伪造，也无法自选 oauthUserId。
+const BIND_TOKEN_GEN = 'oauth-bind';
+const BIND_TOKEN_TTL = 10 * 60;
 
 const oauthService = {
 
+	// 未绑定的 OAuth 账号在登录接口先拿到短期 bindToken，再凭它注册并绑定邮箱。
 	async bindUser(c, params) {
 
-		const { email, oauthUserId, code } = params;
+		const { email, bindToken, code } = params;
 
-		const oauthRow = await this.getById(c, oauthUserId);
-
-		let userRow = await userService.selectByIdIncludeDel(c, oauthRow.userId);
-
-		if (userRow) {
-			throw new BizError('用户已绑定有邮箱')
+		const payload = await jwtUtils.verifyToken(c, String(bindToken || ''));
+		if (!payload || payload.gen !== BIND_TOKEN_GEN || !payload.oauthUserId) {
+			throw new BizError(t('oauthBindInvalid'), 401);
 		}
+
+		const platform = payload.platform ? String(payload.platform) : '';
+		const oauthRow = await this.getById(c, String(payload.oauthUserId), platform);
+
+		if (!oauthRow) {
+			throw new BizError(t('oauthBindInvalid'), 401);
+		}
+
+		if (Number(oauthRow.userId) > 0) {
+			throw new BizError('用户已绑定有邮箱');
+		}
+
+		// 绑定也要遵守对应平台的 OAuth 开关，开关关闭后不能再凭旧凭证建号。
+		const setting = await settingService.query(c);
+		this.assertEnabled(setting, platform === 'google' ? 'googleSwitch' : 'githubSwitch');
 
 		await loginService.register(c, { email, password: cryptoUtils.genRandomPwd(), code }, true);
 
-		userRow = await userService.selectByEmail(c, email);
+		const userRow = await userService.selectByEmail(c, email);
+		if (!userRow) {
+			throw new BizError(t('notExistData'));
+		}
 
-		orm(c).update(oauth).set({ userId: userRow.userId }).where(eq(oauth.oauthUserId, oauthUserId)).run();
+		// 只有仍未绑定的行才允许更新，避免并发下覆盖别人已完成的绑定。
+		const updated = await orm(c)
+			.update(oauth)
+			.set({ userId: userRow.userId })
+			.where(and(eq(oauth.oauthId, oauthRow.oauthId), eq(oauth.userId, 0)))
+			.returning()
+			.get();
+
+		if (!updated) {
+			throw new BizError(t('oauthBindInvalid'), 401);
+		}
+
 		const jwtToken = await loginService.login(c, { email, password: null }, true);
 
-		return { userInfo: oauthRow, token: jwtToken}
+		return { userInfo: updated, token: jwtToken }
 	},
 
 	async githubLogin(c, params) {
@@ -137,7 +169,14 @@ const oauthService = {
 		const userRow = await userService.selectByIdIncludeDel(c, oauthRow.userId);
 
 		if (!userRow) {
-			return { userInfo: oauthRow, token: null };
+			// 还没绑定邮箱：只下发短期绑定凭证，不能凭裸 oauthUserId 调 bindUser。
+			const bindToken = await jwtUtils.generateToken(c, {
+				gen: BIND_TOKEN_GEN,
+				oauthUserId: String(oauthRow.oauthUserId),
+				platform: userInfo.platform
+			}, BIND_TOKEN_TTL);
+
+			return { userInfo: oauthRow, token: null, bindToken };
 		}
 
 		const JwtToken = await loginService.login(c, { email: userRow.email, password: null }, true);
@@ -146,12 +185,12 @@ const oauthService = {
 
 	async saveUser(c, userInfo) {
 
-		const userInfoRow = await this.getById(c, userInfo.oauthUserId);
+		const userInfoRow = await this.getById(c, userInfo.oauthUserId, userInfo.platform);
 
 		if (!userInfoRow) {
 			return await orm(c).insert(oauth).values(userInfo).returning().get();
 		} else {
-			return await orm(c).update(oauth).set(userInfo).where(eq(oauth.oauthUserId, userInfo.oauthUserId)).returning().get();
+			return await orm(c).update(oauth).set(userInfo).where(eq(oauth.oauthId, userInfoRow.oauthId)).returning().get();
 		}
 
 	},
@@ -162,8 +201,28 @@ const oauthService = {
 		}
 	},
 
-	async getById(c, oauthUserId) {
-		return await orm(c).select().from(oauth).where(eq(oauth.oauthUserId, oauthUserId)).get();
+	// 同一 oauth_user_id 在不同平台可能重号，按 platform 隔离；兼容 platform 为 0 的历史行。
+	async getById(c, oauthUserId, platform) {
+		const id = String(oauthUserId ?? '');
+		if (!id) {
+			return null;
+		}
+
+		if (!platform) {
+			return await orm(c).select().from(oauth).where(eq(oauth.oauthUserId, id)).get();
+		}
+
+		const matched = await orm(c).select().from(oauth)
+			.where(and(eq(oauth.oauthUserId, id), eq(oauth.platform, String(platform))))
+			.get();
+
+		if (matched) {
+			return matched;
+		}
+
+		return await orm(c).select().from(oauth)
+			.where(and(eq(oauth.oauthUserId, id), eq(oauth.platform, 0)))
+			.get();
 	},
 
 	async deleteByUserId(c, userId) {
@@ -174,9 +233,12 @@ const oauthService = {
 		await orm(c).delete(oauth).where(inArray(oauth.userId, userIds)).run();
 	},
 
-	//定时任务凌晨清除未绑定邮箱的oauth用户
+	//定时任务清除未绑定邮箱的oauth用户；留 1 小时缓冲，避免清掉正在绑定中的用户
 	async clearNoBindOathUser(c) {
-		await orm(c).delete(oauth).where(eq(oauth.userId, 0)).run();
+		await orm(c).delete(oauth).where(and(
+			eq(oauth.userId, 0),
+			sql`${oauth.createTime} < datetime('now', '-1 hour')`
+		)).run();
 	},
 
 }

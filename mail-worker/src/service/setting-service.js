@@ -11,6 +11,18 @@ import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
 import domainUtils from '../utils/domain-uitls';
 
+// get() 会把这些字段打码后返回；set() 收到打码值时应忽略，避免覆盖真实密钥。
+const MASKED_VALUE = '******';
+const SECRET_FIELDS = [
+	'secretKey',
+	's3AccessKey',
+	's3SecretKey',
+	'tgBotToken',
+	'githubClientSecret',
+	'googleClientSecret',
+	'webhookSecret'
+];
+
 const settingService = {
 
 	async refresh(c) {
@@ -86,6 +98,9 @@ const settingService = {
 		settingRow.s3AccessKey = settingRow.s3AccessKey ? `${settingRow.s3AccessKey.slice(0, 12)}******` : null;
 		settingRow.s3SecretKey = settingRow.s3SecretKey ? `${settingRow.s3SecretKey.slice(0, 12)}******` : null;
 		settingRow.tgBotToken = settingRow.tgBotToken ? `${settingRow.tgBotToken.slice(0, 20)}******` : null;
+		settingRow.githubClientSecret = settingRow.githubClientSecret ? `${settingRow.githubClientSecret.slice(0, 6)}******` : null;
+		settingRow.googleClientSecret = settingRow.googleClientSecret ? `${settingRow.googleClientSecret.slice(0, 6)}******` : null;
+		settingRow.webhookSecret = settingRow.webhookSecret ? `${settingRow.webhookSecret.slice(0, 6)}******` : null;
 		settingRow.hasR2 = !!c.env.r2
 		settingRow.hasCfEmail = !!c.env.email
 
@@ -116,7 +131,25 @@ const settingService = {
 
 	async set(c, params) {
 		const settingData = await this.query(c);
-		let resendTokens = { ...settingData.resendTokens, ...params.resendTokens };
+
+		// 前端可能把 get() 返回的脱敏值原样回传，绝不能把它写回数据库覆盖真密钥。
+		for (const key of SECRET_FIELDS) {
+			if (typeof params[key] === 'string' && params[key].includes(MASKED_VALUE)) {
+				delete params[key];
+			}
+		}
+
+		let resendTokens = { ...settingData.resendTokens };
+		const incomingTokens = params.resendTokens || {};
+
+		Object.keys(incomingTokens).forEach(domain => {
+			const token = incomingTokens[domain];
+			if (typeof token === 'string' && token.includes(MASKED_VALUE)) {
+				return;
+			}
+			resendTokens[domain] = token;
+		});
+
 		Object.keys(resendTokens).forEach(domain => {
 			if (!resendTokens[domain]) delete resendTokens[domain];
 		});

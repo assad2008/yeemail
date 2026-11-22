@@ -302,6 +302,16 @@ function setStyle() {
 const measureCtx = document.createElement('canvas').getContext('2d');
 measureCtx.font = '12px sans-serif';
 
+// ECharts tooltip 以 HTML 形式渲染，formatter 里的外部文本必须先转义。
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function truncateTextByWidth(text, maxWidth = 140) {
 
   let width = measureCtx.measureText(text).width;
@@ -331,7 +341,8 @@ function createSenderPie() {
       },
       backgroundColor: topic.value.background,
       formatter: params => {
-        return `${params.marker} ${params.name}： ${params.value} (${params.percent}%)`;
+        // params.name 是外部发件人的显示名，tooltip 按 HTML 渲染，必须转义。
+        return `${params.marker} ${escapeHtml(params.name)}： ${params.value} (${params.percent}%)`;
       }
     },
     legend: {

@@ -2,8 +2,9 @@ import app from '../hono/hono';
 import result from '../model/result';
 import publicService from '../service/public-service';
 
-app.post('/public/genToken', async (c) => {
-	const data = await publicService.genToken(c, await c.req.json());
+// 不属于 /public 前缀（那条前缀只认 public token），走普通 JWT 鉴权后再校验超管身份。
+app.post('/token/public', async (c) => {
+	const data = await publicService.genToken(c);
 	return c.json(result.ok(data));
 });
 

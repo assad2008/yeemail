@@ -1,7 +1,7 @@
 import orm from '../entity/orm';
 import email from '../entity/email';
 import { emailListColumns, emailDetailColumns, emailBriefColumns, EMAIL_LIST_TEXT_LEN } from '../lib/email-list-columns';
-import { attConst, emailConst, isDel, settingConst } from '../const/entity-const';
+import { attConst, emailConst, isDel, settingConst, userConst } from '../const/entity-const';
 import { and, desc, eq, gt, inArray, notInArray, lt, count, asc, sql, ne, or, like, lte, gte } from 'drizzle-orm';
 import { star } from '../entity/star';
 import settingService from './setting-service';
@@ -31,6 +31,8 @@ import { notifyMailWsFromContext } from '../websocket/notify';
 import proxyService from './proxy-service';
 import emailScope from '../lib/email-scope';
 import labelService from './label-service';
+import permService from './perm-service';
+import { inListChunkSize } from '../lib/d1-limit';
 
 const emailService = {
 
@@ -989,6 +991,23 @@ const emailService = {
 		}
 
 		const userRow = await userService.selectById(c, userId);
+
+		if (!userRow) {
+			throw new BizError(t('isDelUser'), 403);
+		}
+
+		if (Number(userRow.status) === userConst.status.BAN) {
+			throw new BizError(t('isBanUser'), 403);
+		}
+
+		// 发信权限在服务层再校验一次：outbox 由 cron 调 send，没有路由层鉴权兜底。
+		if (c.env.admin !== userRow.email) {
+			const permKeys = await permService.userPermKeys(c, userId);
+			if (!permKeys.includes('email:send')) {
+				throw new BizError(t('unauthorized'), 403);
+			}
+		}
+
 		const roleRow = await roleService.selectById(c, userRow.type);
 
 		// 分开发送不带抄送和密送。
@@ -2195,7 +2214,8 @@ const emailService = {
 		}
 
 		const cutoff = dayjs().subtract(days, 'day').format('YYYY-MM-DD HH:mm:ss');
-		const batchSize = 100;
+		// UPDATE 里还有 raw_key / raw_size 两个 SET 参数，批次必须留出这两个名额。
+		const batchSize = inListChunkSize(2);
 
 		for (let round = 0; round < 10; round++) {
 			const rows = await orm(c).select({

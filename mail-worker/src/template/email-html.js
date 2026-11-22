@@ -1,6 +1,48 @@
 import { parseHTML } from 'linkedom';
 
-export default function emailHtmlTemplate(html) {
+// 预览页自身的样式：静态常量，绝不拼接邮件内容。
+const PREVIEW_CSS = `
+	:host {
+		all: initial;
+		width: 100%;
+		height: 100%;
+		font-family: Inter, -apple-system, BlinkMacSystemFont,
+					'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+		font-size: 14px;
+		line-height: 1.5;
+		color: #13181D;
+		word-break: break-word;
+		overflow: auto;
+	}
+
+	h1, h2, h3, h4 {
+		font-size: 18px;
+		font-weight: 700;
+	}
+
+	p {
+		margin: 0;
+	}
+
+	a {
+		text-decoration: none;
+		color: #0E70DF;
+	}
+
+	.shadow-content {
+		background: #FFFFFF;
+		width: fit-content;
+		height: fit-content;
+		min-width: 100%;
+	}
+
+	img:not(table img) {
+		max-width: 100% !important;
+		height: auto !important;
+	}
+`;
+
+export default function emailHtmlTemplate(html, nonce) {
 
 	const { document } = parseHTML(html);
 	document.querySelectorAll('script').forEach(script => script.remove());
@@ -23,7 +65,9 @@ export default function emailHtmlTemplate(html) {
 	});
 	html = document.toString();
 	html = html.replace(/{{domain}}/g, '/');
+	// 邮件 HTML 只作为字符串数据下发；\\u003C 防止 </script> 提前闭合内联脚本。
 	const safeHtmlJson = JSON.stringify(html).replace(/</g, '\\u003C');
+	const nonceAttr = nonce ? ` nonce="${nonce}"` : '';
 
 	return `<!DOCTYPE html>
 <html lang='en' >
@@ -57,69 +101,50 @@ export default function emailHtmlTemplate(html) {
         <div id='container' class='content-html'></div>
     </div>
 
-    <script>
+    <script${nonceAttr}>
+        var PREVIEW_CSS = ${JSON.stringify(PREVIEW_CSS)};
+        var EMAIL_HTML = ${safeHtmlJson};
 
-        function renderHTML(html) {
-            const container = document.getElementById('container');
-            const shadowRoot = container.attachShadow({ mode: 'open' });
+        function renderHTML(sourceHtml) {
+            var container = document.getElementById('container');
+            var shadowRoot = container.attachShadow({ mode: 'open' });
 
-            // 提取 <body> 的 style 属性
-            const bodyStyleRegex = /<body[^>]*style="([^"]*)"[^>]*>/i;
-            const bodyStyleMatch = html.match(bodyStyleRegex);
-            const bodyStyle = bodyStyleMatch ? bodyStyleMatch[1] : '';
+            // 邮件 HTML 只交给 DOMParser 当数据解析，不再拼进 innerHTML 字符串。
+            var parsed = new DOMParser().parseFromString(sourceHtml || '', 'text/html');
 
-            // 移除 <body> 标签
-            const cleanedHtml = html.replace(/<\\/?body[^>]*>/gi, '');
+            var style = document.createElement('style');
+            style.textContent = PREVIEW_CSS;
 
-            // 渲染内容
-            shadowRoot.innerHTML = \`
-                <style>
-                    :host {
-                        all: initial;
-                        width: 100%;
-                        height: 100%;
-                        font-family: Inter, -apple-system, BlinkMacSystemFont,
-                                    'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-                        font-size: 14px;
-                        line-height: 1.5;
-                        color: #13181D;
-                        word-break: break-word;
-                        overflow: auto; /* 添加滚动 */
-                    }
+            var content = document.createElement('div');
+            content.className = 'shadow-content';
 
-                    h1, h2, h3, h4 {
-                        font-size: 18px;
-                        font-weight: 700;
-                    }
+            // body 的 style 走 CSSOM：属性值里的尖括号不会被当成 HTML 标签。
+            if (parsed.body && parsed.body.style && parsed.body.style.cssText) {
+                content.style.cssText = parsed.body.style.cssText;
+            }
 
-                    p {
-                        margin: 0;
-                    }
+            if (parsed.head) {
+                Array.from(parsed.head.querySelectorAll('style')).forEach(function (node) {
+                    content.appendChild(document.importNode(node, true));
+                });
+            }
 
-                    a {
-                        text-decoration: none;
-                        color: #0E70DF;
-                    }
+            if (parsed.body) {
+                Array.from(parsed.body.childNodes).forEach(function (node) {
+                    content.appendChild(document.importNode(node, true));
+                });
+            }
 
-                    .shadow-content {
-                        background: #FFFFFF;
-                        width: fit-content;
-                        height: fit-content;
-                        min-width: 100%;
-                        \${bodyStyle ? bodyStyle : ''} /* 注入 body 的 style */
-                    }
+            // 双保险：脚本类节点一律不进入 shadow root。
+            Array.from(content.querySelectorAll('script,iframe,object,embed,link,meta,base,frame'))
+                .forEach(function (node) { node.remove(); });
 
-                    img:not(table img) {
-                        max-width: 100% !important;
-                        height: auto !important;
-                    }
-                </style>
-                <div class="shadow-content">
-                    \${cleanedHtml}
-                </div>
-            \`;
+            while (shadowRoot.firstChild) {
+                shadowRoot.removeChild(shadowRoot.firstChild);
+            }
+            shadowRoot.appendChild(style);
+            shadowRoot.appendChild(content);
 
-            // 自动缩放
             autoScale(shadowRoot, container);
         }
 
@@ -127,27 +152,23 @@ export default function emailHtmlTemplate(html) {
 
             if (!shadowRoot || !container) return;
 
-            const parent = container;
-            const shadowContent = shadowRoot.querySelector('.shadow-content');
+            var parent = container;
+            var shadowContent = shadowRoot.querySelector('.shadow-content');
 
             if (!shadowContent) return;
 
-            const parentWidth = parent.offsetWidth;
-            const childWidth = shadowContent.scrollWidth;
+            var parentWidth = parent.offsetWidth;
+            var childWidth = shadowContent.scrollWidth;
 
             if (childWidth === 0) return;
 
-            const scale = parentWidth / childWidth;
+            var scale = parentWidth / childWidth;
 
-            const hostElement = shadowRoot.host;
+            var hostElement = shadowRoot.host;
             hostElement.style.zoom = scale;
         }
 
-        // 使用示例
-        const exampleHtml = ${safeHtmlJson};
-
-        // 渲染HTML
-        renderHTML(exampleHtml);
+        renderHTML(EMAIL_HTML);
     </script>
 </body>
 </html>`

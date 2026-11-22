@@ -6,6 +6,7 @@ import { t } from '../i18n/i18n';
 import fileUtils from '../utils/file-utils';
 import r2Service from './r2-service';
 import constant from '../const/constant';
+import { chunkForBind } from '../lib/d1-limit';
 
 const MAX_CONTENT = 1_000_000;
 const MAX_TEXT = 200_000;
@@ -204,10 +205,13 @@ const draftService = {
 			return;
 		}
 
-		await orm(c).delete(draft).where(and(
-			eq(draft.userId, userId),
-			inArray(draft.draftId, draftIds)
-		)).run();
+		// userId + draftIds 同一条语句，按 100 上限分片删除。
+		for (const chunk of chunkForBind(draftIds, 1, 1)) {
+			await orm(c).delete(draft).where(and(
+				eq(draft.userId, userId),
+				inArray(draft.draftId, chunk)
+			)).run();
+		}
 	},
 
 	// 草稿附件上传到对象存储，草稿只保存 key/文件名/大小，避免 D1 存大字段。

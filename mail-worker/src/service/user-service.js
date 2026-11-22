@@ -2,7 +2,7 @@ import BizError from '../error/biz-error';
 import accountService from './account-service';
 import orm from '../entity/orm';
 import user from '../entity/user';
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { emailConst, isDel, roleConst, settingConst, userConst } from '../const/entity-const';
 import kvConst from '../const/kv-const';
 import KvConst from '../const/kv-const';
@@ -20,8 +20,18 @@ import {oauth} from "../entity/oauth";
 import oauthService from "./oauth-service";
 import settingService from './setting-service';
 import starService from './star-service';
+import draft from '../entity/draft';
+import outbox from '../entity/outbox';
+import mailRule from '../entity/mail-rule';
+import contact from '../entity/contact';
+import { chunkForBind } from '../lib/d1-limit';
 import signatureUtils from '../utils/signature-utils';
 import userContext from '../security/user-context';
+
+// 用户列表不下发口令哈希与盐。
+const userListColumns = Object.fromEntries(
+	Object.entries(getTableColumns(user)).filter(([key]) => key !== 'password' && key !== 'salt')
+);
 
 const userService = {
 
@@ -132,11 +142,55 @@ const userService = {
 
 	async physicsDelete(c, params) {
 		let { userIds } = params;
-		userIds = userIds.split(',').map(Number);
+		userIds = userIds.split(',').map(Number).filter(id => Number.isInteger(id) && id > 0);
+
+		if (userIds.length === 0) {
+			return;
+		}
+
+		for (const userId of userIds) {
+			await this.assertAdminTargetAllowed(c, userId);
+		}
+
 		await starService.removeByUserIds(c, userIds);
 		await accountService.physicsDeleteByUserIds(c, userIds);
 		await oauthService.deleteByUserIds(c, userIds);
+
+		// 删号必须同步清掉草稿/定时邮件/规则/通讯录，否则数据残留且继续占配额。
+		for (const chunk of chunkForBind(userIds, 1)) {
+			await orm(c).delete(draft).where(inArray(draft.userId, chunk)).run();
+			await orm(c).delete(outbox).where(inArray(outbox.userId, chunk)).run();
+			await orm(c).delete(mailRule).where(inArray(mailRule.userId, chunk)).run();
+			await orm(c).delete(contact).where(inArray(contact.userId, chunk)).run();
+		}
+
+		// 清掉登录态，否则已删除用户的 JWT 还能用到 30 天过期。
+		for (const userId of userIds) {
+			await c.env.kv.delete(KvConst.AUTH_INFO + userId);
+		}
+
 		await orm(c).delete(user).where(inArray(user.userId, userIds)).run();
+	},
+
+	// 超管账号只能由超管本人操作，防止子管理员改密码/封禁/提权/删号。
+	async assertAdminTargetAllowed(c, userId) {
+		const targetId = Number(userId);
+		if (!Number.isInteger(targetId) || targetId <= 0) {
+			return;
+		}
+
+		const adminEmail = String(c.env.admin || '').toLowerCase();
+		const caller = c.get?.('user');
+
+		if (adminEmail && String(caller?.email || '').toLowerCase() === adminEmail) {
+			return;
+		}
+
+		const target = await orm(c).select({ email: user.email }).from(user).where(eq(user.userId, targetId)).get();
+
+		if (adminEmail && String(target?.email || '').toLowerCase() === adminEmail) {
+			throw new BizError(t('cannotOperateAdmin'), 403);
+		}
 	},
 
 	async list(c, params) {
@@ -181,7 +235,7 @@ const userService = {
 
 
 		const query = orm(c).select({
-			...user,
+			...userListColumns,
 			username: oauth.username,
 			trustLevel: oauth.trustLevel,
 			avatar: oauth.avatar,
@@ -291,6 +345,7 @@ const userService = {
 	async setPwd(c, params) {
 
 		const { password, userId } = params;
+		await this.assertAdminTargetAllowed(c, userId);
 		await this.resetPassword(c, { password }, userId);
 		await c.env.kv.delete(KvConst.AUTH_INFO + userId);
 	},
@@ -298,6 +353,8 @@ const userService = {
 	async setStatus(c, params) {
 
 		const { status, userId } = params;
+
+		await this.assertAdminTargetAllowed(c, userId);
 
 		await orm(c)
 			.update(user)
@@ -313,6 +370,8 @@ const userService = {
 	async setType(c, params) {
 
 		const { type, userId } = params;
+
+		await this.assertAdminTargetAllowed(c, userId);
 
 		const roleRow = await roleService.selectById(c, type);
 

@@ -17,6 +17,28 @@ import { t } from '../i18n/i18n';
 const MAX_RESOLVE_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_RESOLVE_TOTAL_BYTES = 25 * 1024 * 1024;
 
+// 客户端只允许引用内容寻址的附件对象（attachments/<hash>[.ext]）。
+// 必须挡住 raw/<id>.eml（原始邮件）、KV 业务键（setting:、auth-uid:、public_key:）与路径穿越。
+// 附件 key 按内容哈希生成，同一文件多人共用同一个 key，因此无法按 userId 做排他归属校验。
+function normalizeAttachmentKey(key) {
+	if (typeof key !== 'string') {
+		return null;
+	}
+
+	const value = key.trim();
+	if (!value || value.length > 300 || !value.startsWith(constant.ATTACHMENT_PREFIX)) {
+		return null;
+	}
+
+	const rest = value.slice(constant.ATTACHMENT_PREFIX.length);
+	if (!rest || rest.startsWith('.') || rest.includes('..') || rest.includes('/')
+		|| rest.includes('\\') || rest.includes('\0') || /[\r\n]/.test(rest)) {
+		return null;
+	}
+
+	return value;
+}
+
 const attService = {
 
 	// 草稿附件只保存对象存储 key，真正发送前按 key 取回并转成 base64。
@@ -38,7 +60,12 @@ const attService = {
 				continue;
 			}
 
-			const obj = await r2Service.getObj(c, item.key);
+			const key = normalizeAttachmentKey(item.key);
+			if (!key) {
+				throw new BizError(t('attachmentExpired'));
+			}
+
+			const obj = await r2Service.getObj(c, key);
 			if (!obj || typeof obj.arrayBuffer !== 'function') {
 				throw new BizError(t('attachmentExpired'));
 			}
@@ -58,6 +85,7 @@ const attService = {
 
 			result.push({
 				...item,
+				key,
 				content: fileUtils.uint8ArrayToBase64(new Uint8Array(buffer)),
 				size
 			});
@@ -152,22 +180,19 @@ const attService = {
 			//邮件正文站内图片转cid附件
 			if (fromOss || attKey) {
 
-				const cid = uuidv4().replace(/-/g, '')
-				img.setAttribute('src', 'cid:' + cid);
+				// 只接受合法的附件对象 key，避免正文里的 src 指向 raw/ 或 KV 业务键。
+				const key = normalizeAttachmentKey(attKey || (fromOss ? src.replace(ossDomain + '/', '') : ''));
 
-				const attData = {};
+				if (key) {
+					const cid = uuidv4().replace(/-/g, '')
+					img.setAttribute('src', 'cid:' + cid);
 
-				if (fromOss) {
-					attData.key = src.replace(ossDomain + '/','');
+					imageDataList.push({
+						key,
+						contentId: cid,
+						type: attConst.type.EMBED
+					});
 				}
-
-				if (attKey) {
-					attData.key = attKey;
-				}
-
-				attData.contentId = cid;
-				attData.type = attConst.type.EMBED;
-				imageDataList.push(attData);
 
 			}
 

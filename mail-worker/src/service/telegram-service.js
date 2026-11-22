@@ -18,7 +18,7 @@ const telegramService = {
 
 	async getEmailContent(c, params) {
 
-		const { token } = params
+		const { token, nonce } = params
 
 		const result = await jwtUtils.verifyToken(c, token);
 
@@ -33,7 +33,7 @@ const telegramService = {
 			if (emailRow.content) {
 				// Telegram 网页预览：外链图改成 /proxy?url=，避免暴露打开者 IP。
 				const html = await proxyService.rewriteHtml(c, emailRow.content);
-				return emailHtmlTemplate(html || '')
+				return emailHtmlTemplate(html || '', nonce)
 			} else {
 				return emailTextTemplate(emailRow.text || '')
 			}

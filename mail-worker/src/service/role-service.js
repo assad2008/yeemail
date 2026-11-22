@@ -187,7 +187,11 @@ const roleService = {
 
 	isBanEmail(banEmail, fromEmail) {
 
-		banEmail = banEmail.split(',').filter(item => item !== '');
+		if (!fromEmail) {
+			return false;
+		}
+
+		banEmail = banEmail.split(',').map(item => item.trim()).filter(item => item !== '');
 
 		if (banEmail.includes('*')) {
 			return true;

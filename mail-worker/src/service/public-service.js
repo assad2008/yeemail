@@ -12,7 +12,6 @@ import reqUtils from '../utils/req-utils';
 import dayjs from 'dayjs';
 import { isDel, roleConst } from '../const/entity-const';
 import email from '../entity/email';
-import userService from './user-service';
 import KvConst from '../const/kv-const';
 import proxyService from './proxy-service';
 
@@ -163,34 +162,20 @@ const publicService = {
 
 	},
 
-	async genToken(c, params) {
+	// 只有已登录的超管本人才能签发/轮换 public token；不再接受邮箱+密码换取。
+	async genToken(c) {
 
-		await this.verifyUser(c, params)
+		const caller = c.get?.('user');
+
+		if (!caller?.email || String(caller.email).toLowerCase() !== String(c.env.admin).toLowerCase()) {
+			throw new BizError(t('notAdmin'), 403);
+		}
 
 		const uuid = uuidv4();
 
 		await c.env.kv.put(KvConst.PUBLIC_KEY, uuid);
 
 		return {token: uuid}
-	},
-
-	async verifyUser(c, params) {
-
-		const { email, password } = params
-
-		const userRow = await userService.selectByEmailIncludeDel(c, email);
-
-		if (email !== c.env.admin) {
-			throw new BizError(t('notAdmin'));
-		}
-
-		if (!userRow || userRow.isDel === isDel.DELETE) {
-			throw new BizError(t('notExistUser'));
-		}
-
-		if (!await cryptoUtils.verifyPassword(password, userRow.salt, userRow.password)) {
-			throw new BizError(t('IncorrectPwd'));
-		}
 	}
 
 }

@@ -1,9 +1,10 @@
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import orm from '../entity/orm';
 import email from '../entity/email';
 
-// 批量操作一次最多影响 500 封，避免单次 SQL 变量过多。
-const MAX_IDS = 500;
+// 批量操作一次最多影响 95 封：1 个 userId + 95 个 id 仍在 D1 的 100 绑定参数上限内。
+const MAX_IDS = 95;
+const MAX_THREAD_KEYS = 95;
 
 function normalizeIds(value) {
 	const list = Array.isArray(value) ? value : String(value ?? '').split(',');
@@ -19,7 +20,7 @@ function normalizeThreadKeys(value) {
 	const keys = list
 		.map(item => String(item ?? '').trim())
 		.filter(key => key && key.length <= 255);
-	return [...new Set(keys)].slice(0, 50);
+	return [...new Set(keys)].slice(0, MAX_THREAD_KEYS);
 }
 
 // 把「邮件 id 列表」和「会话 key 列表」解析成当前用户拥有的邮件 id。
@@ -31,22 +32,27 @@ async function resolveEmailIds(c, userId, params = {}) {
 		return [];
 	}
 
-	let scope;
-	if (ids.length > 0 && threadKeys.length > 0) {
-		scope = or(inArray(email.emailId, ids), inArray(email.threadKey, threadKeys));
-	} else if (ids.length > 0) {
-		scope = inArray(email.emailId, ids);
-	} else {
-		scope = inArray(email.threadKey, threadKeys);
+	// 两类条件分成两条 SQL 查：拼成一条会变成 ids + threadKeys + 1 个绑定参数，容易越过 100。
+	const rows = [];
+
+	if (ids.length > 0) {
+		rows.push(...await orm(c)
+			.select({ emailId: email.emailId })
+			.from(email)
+			.where(and(eq(email.userId, userId), inArray(email.emailId, ids)))
+			.all());
 	}
 
-	const rows = await orm(c)
-		.select({ emailId: email.emailId })
-		.from(email)
-		.where(and(eq(email.userId, userId), scope))
-		.all();
+	if (threadKeys.length > 0) {
+		rows.push(...await orm(c)
+			.select({ emailId: email.emailId })
+			.from(email)
+			.where(and(eq(email.userId, userId), inArray(email.threadKey, threadKeys)))
+			.all());
+	}
 
-	return rows.map(row => row.emailId).slice(0, MAX_IDS);
+	const unique = [...new Set(rows.map(row => row.emailId))];
+	return unique.slice(0, MAX_IDS);
 }
 
 export default { normalizeIds, normalizeThreadKeys, resolveEmailIds, MAX_IDS };

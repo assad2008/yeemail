@@ -6,12 +6,14 @@ import email from '../entity/email';
 import BizError from '../error/biz-error';
 import { t } from '../i18n/i18n';
 import emailScope from '../lib/email-scope';
+import { chunkForBind } from '../lib/d1-limit';
 
 const TYPE_LABEL = 0;
 const TYPE_FOLDER = 1;
 const MAX_LABELS = 50;
 const MAX_NAME = 40;
-const INSERT_CHUNK = 40;
+// email_label 的 userId/emailId/labelId 共 3 列。
+const EMAIL_LABEL_COLUMNS = 3;
 
 function normalizeName(value) {
 	return String(value ?? '').trim().slice(0, MAX_NAME);
@@ -148,11 +150,14 @@ const labelService = {
 		}
 
 		if (params.action === 'remove') {
-			await orm(c).delete(emailLabel).where(and(
-				eq(emailLabel.userId, userId),
-				inArray(emailLabel.emailId, emailIds),
-				inArray(emailLabel.labelId, ownedIds)
-			)).run();
+			// userId + emailIds + labelIds 同一条语句，按标签数反算每批邮件数。
+			for (const chunk of chunkForBind(emailIds, 1, 1 + ownedIds.length)) {
+				await orm(c).delete(emailLabel).where(and(
+					eq(emailLabel.userId, userId),
+					inArray(emailLabel.emailId, chunk),
+					inArray(emailLabel.labelId, ownedIds)
+				)).run();
+			}
 			return emailIds.length;
 		}
 
@@ -163,9 +168,9 @@ const labelService = {
 			}
 		}
 
-		for (let i = 0; i < values.length; i += INSERT_CHUNK) {
+		for (const chunk of chunkForBind(values, EMAIL_LABEL_COLUMNS)) {
 			await orm(c).insert(emailLabel)
-				.values(values.slice(i, i + INSERT_CHUNK))
+				.values(chunk)
 				.onConflictDoNothing()
 				.run();
 		}
@@ -196,11 +201,14 @@ const labelService = {
 		const folderIds = folderRows.map(row => row.labelId);
 
 		if (folderIds.length > 0) {
-			await orm(c).delete(emailLabel).where(and(
-				eq(emailLabel.userId, userId),
-				inArray(emailLabel.emailId, emailIds),
-				inArray(emailLabel.labelId, folderIds)
-			)).run();
+			// userId + emailIds + folderIds 同一条语句，按文件夹数反算每批邮件数。
+			for (const chunk of chunkForBind(emailIds, 1, 1 + folderIds.length)) {
+				await orm(c).delete(emailLabel).where(and(
+					eq(emailLabel.userId, userId),
+					inArray(emailLabel.emailId, chunk),
+					inArray(emailLabel.labelId, folderIds)
+				)).run();
+			}
 		}
 
 		if (!target) {
@@ -208,9 +216,9 @@ const labelService = {
 		}
 
 		const values = emailIds.map(emailId => ({ userId, emailId, labelId: target.labelId }));
-		for (let i = 0; i < values.length; i += INSERT_CHUNK) {
+		for (const chunk of chunkForBind(values, EMAIL_LABEL_COLUMNS)) {
 			await orm(c).insert(emailLabel)
-				.values(values.slice(i, i + INSERT_CHUNK))
+				.values(chunk)
 				.onConflictDoNothing()
 				.run();
 		}
@@ -224,7 +232,9 @@ const labelService = {
 		if (ids.length === 0) {
 			return;
 		}
-		await orm(c).delete(emailLabel).where(inArray(emailLabel.emailId, ids)).run();
+		for (const chunk of chunkForBind(ids, 1)) {
+			await orm(c).delete(emailLabel).where(inArray(emailLabel.emailId, chunk)).run();
+		}
 	},
 
 	async removeByUserIds(c, userIds) {

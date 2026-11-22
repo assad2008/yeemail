@@ -6,6 +6,7 @@ import { t } from '../i18n/i18n';
 import ruleUtils from '../utils/rule-utils';
 import emailService from './email-service';
 import { emailConst, isDel } from '../const/entity-const';
+import { chunkForBind } from '../lib/d1-limit';
 
 const MAX_RULES = 50;
 
@@ -109,10 +110,13 @@ const ruleService = {
 			return;
 		}
 
-		await orm(c).delete(mailRule).where(and(
-			eq(mailRule.userId, userId),
-			inArray(mailRule.ruleId, ruleIds)
-		)).run();
+		// userId + ruleIds 同一条语句，按 100 上限分片删除。
+		for (const chunk of chunkForBind(ruleIds, 1, 1)) {
+			await orm(c).delete(mailRule).where(and(
+				eq(mailRule.userId, userId),
+				inArray(mailRule.ruleId, chunk)
+			)).run();
+		}
 	},
 
 	// 收信时执行：返回更新后的 emailRow 和命中的动作；异常不影响收信。

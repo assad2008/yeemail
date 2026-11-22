@@ -4,9 +4,12 @@ import { and, count, desc, eq, inArray, like, ne, or, sql } from 'drizzle-orm';
 import BizError from '../error/biz-error';
 import verifyUtils from '../utils/verify-utils';
 import { t } from '../i18n/i18n';
+import { chunkForBind } from '../lib/d1-limit';
 
 const MAX_PAGE_SIZE = 100;
 const MAX_IMPORT = 500;
+// userId/email/name/remark/groupName 共 5 列，按 D1 绑定参数上限分片。
+const CONTACT_COLUMNS = 5;
 
 function normalizeEmail(value) {
 	return String(value ?? '').trim().toLowerCase();
@@ -155,10 +158,12 @@ const contactService = {
 			return;
 		}
 
-		await orm(c).delete(contact).where(and(
-			eq(contact.userId, userId),
-			inArray(contact.contactId, ids)
-		)).run();
+		for (const chunk of chunkForBind(ids, 1, 1)) {
+			await orm(c).delete(contact).where(and(
+				eq(contact.userId, userId),
+				inArray(contact.contactId, chunk)
+			)).run();
+		}
 	},
 
 	// 发件后自动收集收件人；已存在则保持原名，不覆盖。
@@ -203,13 +208,9 @@ const contactService = {
 		await this.insertIgnore(c, rows);
 	},
 
+	// 50 条 × 5 列 = 250 个绑定参数，会超过 D1 的 100 上限；按列数反算每批行数。
 	async insertIgnore(c, rows) {
-		const chunkSize = 50;
-		for (let i = 0; i < rows.length; i += chunkSize) {
-			const chunk = rows.slice(i, i + chunkSize);
-			if (chunk.length === 0) {
-				continue;
-			}
+		for (const chunk of chunkForBind(rows, CONTACT_COLUMNS)) {
 			await orm(c).insert(contact).values(chunk).onConflictDoNothing().run();
 		}
 	}
