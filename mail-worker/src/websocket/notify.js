@@ -59,6 +59,34 @@ export function notifyEmailAiWs(env, payload, ctx) {
 	return task;
 }
 
+// 代收来源收到「转发确认信」：只推给来源所属用户，前端向导据此实时刷出确认信卡片。
+export function notifyForwardVerifyWs(env, ctx, payload) {
+	if (!env?.ws || !payload?.userId) {
+		return;
+	}
+
+	const message = {
+		type: 'source_verify_received',
+		sourceId: payload.sourceId,
+		accountId: payload.accountId,
+		emailId: payload.emailId,
+		userId: payload.userId,
+		verification: payload.verification || null
+	};
+
+	const task = env.ws.getByName(String(payload.userId)).notify(message).catch(err => {
+		console.error('ws forward verify notify failed', err);
+	});
+
+	if (ctx && typeof ctx.waitUntil === 'function') {
+		ctx.waitUntil(task);
+	} else {
+		void task;
+	}
+
+	return task;
+}
+
 // Hono 请求里取 executionCtx 再推送（站内互发走 HTTP，没有独立的 email handler ctx）。
 export function notifyMailWsFromContext(c, emailRow) {
 	let ctx;

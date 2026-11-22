@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --mode dev",
     "remote": "vite --mode remote",
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "prebuild": "node scripts/check-i18n.mjs",
     "build": "vite build --mode release",
     "eo": "vite build --mode eo",
     "preview": "vite preview"

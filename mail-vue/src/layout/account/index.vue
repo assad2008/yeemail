@@ -21,6 +21,10 @@
 
     <el-scrollbar class="scrollbar" ref="scrollbarRef">
       <div class="account-list" v-infinite-scroll="getAccountList" :infinite-scroll-distance="600" :infinite-scroll-immediate="false">
+        <div class="group-head">
+          <span class="group-title">{{ $t('myMailboxes') }}</span>
+          <span class="count-pill" v-if="accounts.length">{{ accounts.length }}</span>
+        </div>
         <div
           class="item"
           :class="itemBg(item.accountId)"
@@ -136,9 +140,87 @@
           <el-empty :image-size="72" :description="$t('noMessagesFound')"/>
         </div>
       </div>
+
+      <!-- 代收聚合：每个来源底层是一条 kind = 1 的账号记录，点击即按该账号筛选收件箱 -->
+      <div class="forward-list">
+        <div class="group-head">
+          <span class="group-title">{{ $t('forwardSources') }}</span>
+          <span class="count-pill" v-if="forwardSources.length">{{ forwardSources.length }}</span>
+          <span class="group-actions">
+            <el-tooltip v-if="hasPerm('account:add')" :content="$t('addForwardSource')" placement="bottom" :show-after="400">
+              <button type="button" class="icon-btn icon-btn-primary" @click="openAddForward" :aria-label="$t('addForwardSource')">
+                <Icon icon="ion:add-outline" width="16" height="16" />
+              </button>
+            </el-tooltip>
+          </span>
+        </div>
+
+        <div
+          class="item forward-item"
+          :class="itemBg(item.accountId)"
+          v-for="item in forwardSources"
+          :key="'forward-' + item.sourceId"
+          @click="changeForwardSource(item)"
+        >
+          <div class="forward-main">
+            <span class="provider-icon" :style="{ '--provider-color': item.color || providerMeta(item.provider).color }">
+              <Icon :icon="providerMeta(item.provider).icon" width="17" height="17" />
+            </span>
+            <div class="forward-meta">
+              <div class="forward-name">
+                <span class="forward-name-text">{{ item.displayName || providerMeta(item.provider).label }}</span>
+                <el-tooltip :content="$t('forwardStatus_' + item.status)" placement="top" :show-after="400">
+                  <span class="status-dot" :class="'is-' + item.status"></span>
+                </el-tooltip>
+                <span class="account-unread" v-if="unreadOf(item)">{{ unreadOf(item) > 99 ? '99+' : unreadOf(item) }}</span>
+              </div>
+              <div class="forward-sub" :title="item.sourceEmail || item.receiveEmail">
+                {{ item.sourceEmail || item.receiveEmail }}
+              </div>
+            </div>
+            <div class="forward-opt" @click.stop>
+              <el-dropdown trigger="click">
+                <button type="button" class="mini-btn" :aria-label="$t('moreActions')">
+                  <svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15">
+                    <circle cx="5" cy="12" r="1.6" />
+                    <circle cx="12" cy="12" r="1.6" />
+                    <circle cx="19" cy="12" r="1.6" />
+                  </svg>
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item @click="copyAccount(item.receiveEmail)">{{ $t('copyAddress') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="item.status === ForwardSourceStatusEnum.PAUSED"
+                                      @click="setForwardStatus(item, ForwardSourceStatusEnum.ACTIVE)">{{ $t('forwardResume') }}</el-dropdown-item>
+                    <el-dropdown-item v-else
+                                      @click="setForwardStatus(item, ForwardSourceStatusEnum.PAUSED)">{{ $t('forwardPause') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="hasPerm('account:add')" @click="openEditForward(item)">{{ $t('forwardSourceSetting') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="hasPerm('account:add')" @click="resetForwardAddress(item)">{{ $t('forwardResetAddress') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="hasPerm('account:delete')" divided @click="removeForward(item, false)">
+                      {{ $t('delete') }}
+                    </el-dropdown-item>
+                    <el-dropdown-item v-if="hasPerm('account:delete')" @click="removeForward(item, true)">
+                      {{ $t('forwardDeleteWithEmails') }}
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
+          </div>
+        </div>
+
+        <div class="forward-empty" v-if="forwardLoaded && forwardSources.length === 0 && hasPerm('account:add')">
+          <button type="button" class="forward-add-btn" @click="openAddForward">
+            <Icon icon="ion:add-outline" width="15" height="15" />
+            <span>{{ $t('addForwardSourceHint') }}</span>
+          </button>
+        </div>
+      </div>
     </el-scrollbar>
 
-    <el-dialog v-model="showAdd" :title="$t('addAccount')">
+    <forwardSourceDialog v-model="forwardDialogShow" :source="forwardEditing" @created="onForwardChanged" />
+
+    <el-dialog v-model="showAdd" :title="$t('addAccount')" class="account-dialog">
       <div class="container">
         <el-input v-model="addForm.email" ref="addRef" type="text" :placeholder="$t('emailAccount')" autocomplete="off" @keyup.enter="submit">
           <template #append>
@@ -180,7 +262,7 @@
       </div>
     </el-dialog>
 
-    <el-dialog v-model="setNameShow" :title="$t('changeUserName')">
+    <el-dialog v-model="setNameShow" :title="$t('changeUserName')" class="account-dialog">
       <div class="container">
         <el-input v-model="accountName" type="text" :placeholder="$t('username')" autocomplete="off" @keyup.enter="setName">
         </el-input>
@@ -190,7 +272,7 @@
       </div>
     </el-dialog>
 
-    <el-dialog v-model="signatureShow" :title="$t('signatureAccount')" width="520">
+    <el-dialog v-model="signatureShow" :title="$t('signatureAccount')" width="520" class="account-dialog">
       <div class="signature-box">
         <p class="signature-desc">{{ $t('signatureAccountDesc') }}</p>
         <el-input
@@ -228,9 +310,13 @@ import { useSettingStore } from "@/store/setting.js";
 import { useAccountStore } from "@/store/account.js";
 import { useEmailStore } from "@/store/email.js";
 import { useUserStore } from "@/store/user.js";
+import { useForwardSourceStore } from "@/store/forward-source.js";
 import { hasPerm } from "@/perm/perm.js"
 import { useI18n } from "vue-i18n";
 import { AccountAllReceiveEnum } from "@/enums/account-enum.js";
+import { ForwardSourceStatusEnum, providerMeta } from "@/enums/forward-source-enum.js";
+import { forwardSourceDelete, forwardSourceResetAddress, forwardSourceUpdate } from "@/request/forward-source.js";
+import forwardSourceDialog from "@/components/forward-source/index.vue";
 import { reloadTurnstileScript } from "@/utils/turnstile-script.js";
 
 const { t } = useI18n();
@@ -238,6 +324,11 @@ const userStore = useUserStore();
 const accountStore = useAccountStore();
 const settingStore = useSettingStore();
 const emailStore = useEmailStore();
+const forwardSourceStore = useForwardSourceStore();
+const forwardDialogShow = ref(false)
+const forwardEditing = ref(null)
+const forwardSources = computed(() => forwardSourceStore.list)
+const forwardLoaded = computed(() => forwardSourceStore.loaded)
 const showAdd = ref(false)
 const addLoading = ref(false);
 const domainList = computed(() => settingStore.domainList)
@@ -276,6 +367,11 @@ const mySelect = ref()
 
 if (hasPerm('account:query')) {
   getAccountList()
+}
+
+// 代收来源与账号列表相互独立：代收不占用普通账号配额，也不出现在发件人下拉框里。
+if (hasPerm('account:query')) {
+  forwardSourceStore.refresh().catch(e => console.error(e))
 }
 
 function splitEmail(email = '') {
@@ -443,6 +539,7 @@ function remove(account) {
     accountDelete(account.accountId).then(() => {
       const index = accounts.findIndex(item => item.accountId === account.accountId);
       accounts.splice(index, 1);
+      accountStore.accounts = [...accounts]
       if (accounts.length < queryParams.size) {
         getAccountList()
       }
@@ -467,12 +564,101 @@ function refresh() {
   getSkeletonRows();
   scrollbarRef.value.setScrollTop(0)
   accounts.splice(0, accounts.length)
+  accountStore.accounts = []
   getAccountList()
 }
 
 function changeAccount(account) {
   accountStore.currentAccountId = account.accountId
   accountStore.currentAccount = account
+}
+
+// 代收来源没有 allReceive 概念：固定按该 accountId 过滤，避免误显示其它邮箱的邮件。
+function changeForwardSource(item) {
+  accountStore.currentAccountId = item.accountId
+  accountStore.currentAccount = {
+    accountId: item.accountId,
+    email: item.receiveEmail,
+    name: item.displayName || providerMeta(item.provider).label,
+    allReceive: AccountAllReceiveEnum.DISABLED,
+    signature: '',
+    kind: 1
+  }
+}
+
+function openAddForward() {
+  forwardEditing.value = null
+  forwardDialogShow.value = true
+}
+
+function openEditForward(item) {
+  forwardEditing.value = item
+  forwardDialogShow.value = true
+}
+
+function onForwardChanged(source) {
+  forwardSourceStore.refresh().catch(e => console.error(e))
+  if (source?.accountId && Number(source.accountId) === Number(accountStore.currentAccountId)) {
+    changeForwardSource(source)
+  }
+}
+
+async function setForwardStatus(item, status) {
+  try {
+    const updated = await forwardSourceUpdate({ sourceId: item.sourceId, status })
+    forwardSourceStore.upsert(updated)
+    ElMessage({
+      message: status === ForwardSourceStatusEnum.PAUSED ? t('forwardPausedMsg') : t('forwardResumedMsg'),
+      type: 'success',
+      plain: true
+    })
+  } catch (e) {
+    console.error(e)
+  }
+}
+
+function resetForwardAddress(item) {
+  ElMessageBox.confirm(t('forwardResetAddressConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(async () => {
+    try {
+      const data = await forwardSourceResetAddress(item.sourceId)
+      forwardSourceStore.upsert({ ...item, receiveEmail: data.receiveEmail, status: data.status, verifyEmailId: 0 })
+      ElMessage({ message: t('forwardAddressChanged'), type: 'success', plain: true })
+    } catch (e) {
+      console.error(e)
+    }
+  })
+}
+
+function removeForward(item, deleteEmails) {
+  const message = deleteEmails
+    ? t('forwardDeleteWithEmailsConfirm', { msg: item.displayName || item.receiveEmail })
+    : t('forwardDeleteConfirm', { msg: item.displayName || item.receiveEmail })
+
+  ElMessageBox.confirm(message, {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(async () => {
+    try {
+      await forwardSourceDelete(item.sourceId, deleteEmails ? 1 : 0)
+      forwardSourceStore.removeById(item.sourceId)
+      if (Number(accountStore.currentAccountId) === Number(item.accountId)) {
+        if (accounts[0]) {
+          changeAccount(accounts[0])
+        } else {
+          accountStore.currentAccountId = 0
+          accountStore.currentAccount = {}
+        }
+      }
+      ElMessage({ message: t('delSuccessMsg'), type: 'success', plain: true })
+    } catch (e) {
+      console.error(e)
+    }
+  })
 }
 
 function add() {
@@ -542,6 +728,8 @@ function getAccountList() {
     }
 
     accounts.push(...list)
+    // 写信窗口按 accountId 反查发件身份（回复代收邮件时切回主账号）。
+    accountStore.accounts = [...accounts]
 
     loading.value = false
     followLoading.value = false
@@ -616,6 +804,7 @@ function submit() {
     addLoading.value = false
     addForm.email = ''
     accounts.push(account)
+    accountStore.accounts = [...accounts]
     verifyToken = ''
     settingStore.settings.addVerifyOpen = account.addVerifyOpen
     ElMessage({
@@ -746,6 +935,138 @@ function submit() {
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 4px 0;
+
+    .group-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--secondary-text-color);
+      text-transform: uppercase;
+    }
+
+    .group-actions {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+    }
+  }
+
+  .forward-list {
+    padding: 12px 8px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--light-border-color);
+    margin-top: 4px;
+  }
+
+  .forward-item {
+    padding: 9px 10px;
+
+    .forward-main {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .provider-icon {
+      width: 26px;
+      height: 26px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--provider-color, var(--el-color-primary));
+      background: color-mix(in srgb, var(--provider-color, var(--el-color-primary)) 14%, transparent);
+    }
+
+    .forward-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .forward-name {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--el-text-color-primary);
+
+      .forward-name-text {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+    }
+
+    .forward-sub {
+      margin-top: 2px;
+      font-size: 11.5px;
+      color: var(--secondary-text-color);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .forward-opt {
+      flex-shrink: 0;
+    }
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--el-color-info-light-5);
+
+    &.is-pending {
+      background: var(--el-color-warning);
+    }
+
+    &.is-active {
+      background: var(--el-color-success);
+    }
+
+    &.is-paused {
+      background: var(--el-text-color-disabled);
+    }
+  }
+
+  .forward-empty {
+    padding: 2px 2px 6px;
+
+    .forward-add-btn {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 9px 10px;
+      border-radius: 100px;
+      border: 1px dashed var(--el-border-color);
+      background: transparent;
+      color: var(--secondary-text-color);
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease;
+
+      &:hover {
+        border-color: var(--el-color-primary);
+        color: var(--el-color-primary);
+      }
+    }
   }
 
   .btn {
@@ -937,9 +1258,12 @@ function submit() {
   background: var(--el-bg-color);
 }
 
-:deep(.el-dialog) {
-  width: 400px !important;
-  @media (max-width: 440px) {
+// 只作用于侧栏自己的小弹窗（添加邮箱 / 改名 / 签名），必须带 .account-dialog：
+// el-dialog 默认不 teleport，这里的 :deep() 会命中面板内所有后代弹窗，
+// 之前写成 :deep(.el-dialog) 会把「添加代收」向导的宽度也一起锁死。
+:deep(.account-dialog.el-dialog) {
+  width: 600px !important;
+  @media (max-width: 640px) {
     width: calc(100% - 40px) !important;
     margin-right: 20px !important;
     margin-left: 20px !important;

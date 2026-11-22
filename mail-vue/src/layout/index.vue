@@ -30,6 +30,8 @@ import { useUiStore } from "@/store/ui.js";
 import { useEmailStore } from "@/store/email.js";
 import { useSettingStore } from "@/store/setting.js";
 import { useAiStore } from "@/store/ai.js";
+import { useForwardSourceStore } from "@/store/forward-source.js";
+import { useI18n } from "vue-i18n";
 import { hasPerm } from "@/perm/perm.js";
 import writer from '@/layout/write/index.vue'
 import router from "@/router/index.js";
@@ -43,6 +45,8 @@ const uiStore = useUiStore();
 const emailStore = useEmailStore();
 const settingStore = useSettingStore();
 const aiStore = useAiStore();
+const forwardSourceStore = useForwardSourceStore();
+const { t } = useI18n();
 const writerRef = ref({})
 const isMobile = ref(window.innerWidth < 1025)
 const isDesktopCollapsed = computed(() => !isMobile.value && !uiStore.asideShow)
@@ -79,6 +83,14 @@ function onMailPush(payload) {
     }
     return
   }
+  // 代收确认信推送：不参与未读角标；向导打开时由向导卡片展示，否则弹一条可点击的通知。
+  if (payload?.type === 'source_verify_received') {
+    forwardSourceStore.applyVerifyEvent(payload)
+    if (!forwardSourceStore.wizardOpen) {
+      notifyForwardVerify(payload)
+    }
+    return
+  }
   emailStore.refreshUnread(400)
   if (document.visibilityState === 'visible') {
     return
@@ -89,8 +101,41 @@ function onMailPush(payload) {
   void notifyMail(payload)
 }
 
-async function notifyMail(payload) {
-  let detail = null
+// 向导已关闭时收到转发确认信：弹一条常驻通知，点开直接看那封邮件。
+function notifyForwardVerify(payload) {
+  const code = payload?.verification?.code
+  const subject = payload?.verification?.subject
+  ElNotification({
+    title: t('forwardVerifyReceived'),
+    message: [code ? `${t('forwardVerifyCode')}: ${code}` : '', subject].filter(Boolean).join(' · ')
+      || t('forwardVerifyEmailMissing'),
+    type: 'success',
+    duration: 0,
+    onClick: () => openEmailInbox(payload?.emailId)
+  })
+}
+
+async function openEmailInbox(emailId) {
+  if (!emailId) {
+    router.push({ name: 'email' })
+    return
+  }
+  try {
+    const detail = await emailDetail(emailId)
+    emailStore.contentData.email = emailStore.toContentEmail(detail)
+    emailStore.contentData.delType = 'logic'
+    emailStore.contentData.showStar = true
+    emailStore.contentData.showReply = false
+    emailStore.contentData.showUnread = false
+    emailStore.contentData.mailbox = 'inbox'
+    router.push({ name: 'content', params: { mailbox: 'inbox' } })
+  } catch (e) {
+    console.error(e)
+    router.push({ name: 'email' })
+  }
+}
+
+async function notifyMail(payload) {  let detail = null
   try {
     detail = await emailDetail(payload?.emailId)
   } catch (e) {

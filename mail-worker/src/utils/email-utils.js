@@ -46,12 +46,16 @@ const emailUtils = {
 	},
 
 	// 只保留后续功能需要的邮件头，避免整封 header 写进 D1。
+	// 其中 delivered-to / x-forwarded-* / resent-from 等是转发代收用来还原发件人、防环与校验来源的。
 	pickHeaders(headers) {
 		const wanted = new Set([
 			'list-unsubscribe', 'list-unsubscribe-post', 'auto-submitted', 'precedence',
 			'x-auto-response-suppress', 'authentication-results', 'received-spf',
 			'reply-to', 'return-path', 'message-id', 'references', 'in-reply-to',
-			'feedback-id', 'x-mailer', 'content-type'
+			'feedback-id', 'x-mailer', 'content-type',
+			'delivered-to', 'x-forwarded-for', 'x-forwarded-to', 'x-original-to',
+			'resent-from', 'resent-to', 'x-original-sender', 'original-from',
+			'x-cloudmail-forward-hop'
 		]);
 		const out = {};
 		let total = 0;

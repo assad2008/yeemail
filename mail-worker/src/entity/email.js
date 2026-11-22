@@ -21,6 +21,8 @@ export const email = sqliteTable('email', {
 	messageId: text('message_id').default(''),
 	threadKey: text('thread_key').default('').notNull(),
 	headers: text('headers').default('').notNull(),
+	// 代收邮件还原出的 Reply-To，回复时优先用它作为收件人
+	replyTo: text('reply_to').default('').notNull(),
 	rawKey: text('raw_key').default('').notNull(),
 	rawSize: integer('raw_size').default(0).notNull(),
 	type: integer('type').default(0).notNull(),

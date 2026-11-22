@@ -173,7 +173,8 @@ const ruleService = {
 	},
 
 	// 收信时执行：返回更新后的 emailRow 和命中的动作；异常不影响收信。
-	async applyToIncoming(c, message, emailRow, parsedEmail, headersJson) {
+	// options.excludeForward：禁止转发到的地址（代收邮件用来跳过回环到原外部邮箱）。
+	async applyToIncoming(c, message, emailRow, parsedEmail, headersJson, options = {}) {
 		try {
 			const rules = await this.selectEnabled(c, emailRow.userId);
 			if (rules.length === 0) {
@@ -197,9 +198,15 @@ const ruleService = {
 				return null;
 			}
 
-			const self = String(emailRow.toEmail || '').toLowerCase();
+			const excludeForward = new Set(
+				(options.excludeForward || [])
+					.map(item => String(item ?? '').trim().toLowerCase())
+					.filter(Boolean)
+			);
+			const self = String(emailRow.toEmail || '').trim().toLowerCase();
 			for (const address of result.forward) {
-				if (address === self || typeof message?.forward !== 'function') {
+				const target = String(address ?? '').trim().toLowerCase();
+				if (!target || target === self || excludeForward.has(target) || typeof message?.forward !== 'function') {
 					continue;
 				}
 				try {

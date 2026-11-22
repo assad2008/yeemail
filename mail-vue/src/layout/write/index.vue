@@ -10,6 +10,10 @@
           <span class="sender">{{ $t('sender') }}</span>
           <span class="sender-name">{{ form.name }}</span>
           <span class="send-email">&lt;{{ form.sendEmail }}&gt;</span>
+          <span class="forward-inline-hint" v-if="forwardHint" :title="forwardHint">
+            <Icon icon="mdi:email-sync-outline" width="12" height="12" />
+            <span class="hint-text">{{ forwardHint }}</span>
+          </span>
         </div>
         <button type="button" class="close-btn" @click="close" :aria-label="$t('cancel')">
           <Icon icon="material-symbols-light:close-rounded" width="20" height="20"/>
@@ -238,6 +242,7 @@ import {prepareDraftAttachments} from "@/utils/draft.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
+import {useForwardSourceStore} from "@/store/forward-source.js";
 import {fileToBase64, formatBytes} from "@/utils/file-utils.js";
 import {getIconByName} from "@/utils/icon-utils.js";
 import sendPercent from "@/components/send-percent/index.vue"
@@ -267,6 +272,8 @@ const draftStore = userDraftStore()
 const settingStore = useSettingStore()
 const emailStore = useEmailStore();
 const accountStore = useAccountStore()
+const forwardSourceStore = useForwardSourceStore()
+const forwardHint = ref('')
 const editor = ref({})
 const aiComposeOpen = ref(false)
 const aiComposeSource = ref('')
@@ -865,6 +872,7 @@ function resetForm() {
   backReply.subject = ''
   backReply.receiveEmail = []
   backReply.sendType = ''
+  forwardHint.value = ''
   editor.value.clearEditor()
 }
 
@@ -954,7 +962,14 @@ function openReply(email, prefillText = '') {
 
   email.subject = email.subject || ''
 
-  form.receiveEmail.push(email.sendEmail)
+  // 代收邮件的回复身份：绝不使用代收通道地址，切回 replyAccountId 或用户主账号。
+  const replyOverride = resolveForwardReplyOptions(email)
+
+  // 代收邮件优先回复真实发件人（Reply-To），其次才是邮件头里的发件地址。
+  const replyTarget = String(email.replyTo || email.sendEmail || '').trim()
+  if (replyTarget) {
+    form.receiveEmail.push(replyTarget)
+  }
   form.subject = (
       email.subject.startsWith('Re:') ||
       email.subject.startsWith('Re：') ||
@@ -978,7 +993,7 @@ function openReply(email, prefillText = '') {
           ${formatImage(email.content) || `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${email.text}</pre>`}
       </article>
     </blockquote>`
-    open()
+    open(replyOverride)
 
     nextTick(() => {
       backReply.content = editor.value.getContent()
@@ -1006,8 +1021,43 @@ function signatureHtml() {
   return `<div class="mail-signature" style="margin-top:16px">${raw}</div>`
 }
 
-function open() {
-  if (!accountStore.currentAccount.email) {
+// 代收邮件不能从 in-xxx 通道地址发信：返回要切换到的发件账号，并带上温和提示文案。
+function resolveForwardReplyOptions(email) {
+  const source = forwardSourceStore.sourceOf(email?.accountId)
+  if (!source) {
+    return null
+  }
+
+  const mainAccountId = Number(userStore.user?.account?.accountId || 0)
+  const accountId = Number(source.replyAccountId || 0) || mainAccountId
+  if (!accountId) {
+    return null
+  }
+
+  const accountRow = accountStore.accounts.find(item => Number(item.accountId) === accountId) || null
+  const accountEmail = accountRow?.email
+    || (accountId === mainAccountId ? (userStore.user?.email || '') : '')
+  const accountName = accountRow?.name
+    || (accountId === mainAccountId ? (userStore.user?.name || '') : '')
+
+  return {
+    accountId,
+    accountEmail,
+    accountName,
+    hint: t('replyAsHint', {
+      source: source.sourceEmail || source.receiveEmail,
+      send: accountEmail
+    })
+  }
+}
+
+function open(override = null) {
+  if (override?.accountId) {
+    // 代收邮件回复：发件身份已经指定，绝不能再回退到当前选中的代收通道地址。
+    form.accountId = override.accountId
+    form.sendEmail = override.accountEmail || userStore.user.email
+    form.name = override.accountName || userStore.user.name
+  } else if (!accountStore.currentAccount.email) {
     form.sendEmail = userStore.user.email;
     form.accountId = userStore.user.account.accountId;
     form.name = userStore.user.name;
@@ -1016,6 +1066,8 @@ function open() {
     form.accountId = accountStore.currentAccount.accountId;
     form.name = accountStore.currentAccount.name;
   }
+
+  forwardHint.value = override?.hint || ''
 
   // 新写邮件（非回复/转发）插入签名；用户可以在正文里直接改。
   const signature = signatureHtml()
@@ -1315,6 +1367,31 @@ async function close() {
         white-space: nowrap;
         text-overflow: ellipsis;
         overflow: hidden;
+      }
+
+      /* 代收邮件回复提示：当前将用主账号（或 replyAccountId）发信 */
+      .forward-inline-hint {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        max-width: 320px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 400;
+        color: var(--el-color-primary);
+        background: var(--el-color-primary-light-9);
+
+        .hint-text {
+          overflow: hidden;
+          white-space: nowrap;
+          text-overflow: ellipsis;
+        }
+
+        @media (max-width: 640px) {
+          display: none;
+        }
       }
 
       .close-btn {

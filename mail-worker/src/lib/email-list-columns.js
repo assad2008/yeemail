@@ -35,10 +35,13 @@ export const emailBriefColumns = {
 	recipient: email.recipient,
 	cc: email.cc,
 	toEmail: email.toEmail,
+	// accountId 用于前端在「全部收取」下映射代收来源徽章，无需额外 JOIN。
+	accountId: email.accountId,
 	type: email.type,
 	status: email.status,
 	message: email.message,
 	unread: email.unread,
+	replyTo: email.replyTo,
 	threadKey: email.threadKey,
 	createTime: email.createTime,
 	isDel: email.isDel,

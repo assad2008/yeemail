@@ -205,6 +205,17 @@
               </div>
             </div>
 
+            <!-- 代收邮件：标注来源与真实 Reply-To，避免用户以为是从代收地址发出的 -->
+            <div class="forward-origin" v-if="forwardSource">
+              <Icon icon="mdi:email-sync-outline" width="14" height="14" />
+              <span class="origin-text">
+                {{ $t('forwardedFrom', { provider: forwardProviderLabel, email: forwardOriginEmail }) }}
+              </span>
+              <span class="origin-reply-to" v-if="email.replyTo">
+                {{ $t('forwardReplyTo', { email: email.replyTo }) }}
+              </span>
+            </div>
+
             <el-alert v-if="email.status === 3" :closable="false" :title="toMessage(email.message)" class="email-msg" type="error" show-icon />
             <el-alert v-if="email.status === 4" :closable="false" :title="$t('complained')" class="email-msg" type="warning" show-icon />
             <el-alert v-if="email.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
@@ -318,6 +329,8 @@ import { EmailUnreadEnum } from "@/enums/email-enum.js";
 import { sanitizeEmailHtml } from "@/utils/email-html.js";
 import { aiTranslateBody } from "@/request/ai.js";
 import { useAiStore } from "@/store/ai.js";
+import { useForwardSourceStore } from "@/store/forward-source.js";
+import { providerMeta } from "@/enums/forward-source-enum.js";
 
 const { t } = useI18n()
 const uiStore = useUiStore();
@@ -361,6 +374,17 @@ const email = computed(() => emailStore.contentData.email || {
   text: '',
   recipient: '[]',
 })
+
+// 这封邮件是否来自转发代收通道，用于展示来源提示与切换回复身份。
+const forwardSourceStore = useForwardSourceStore()
+const forwardSource = computed(() => forwardSourceStore.sourceOf(email.value.accountId))
+const forwardProviderLabel = computed(() => {
+  const meta = providerMeta(forwardSource.value?.provider)
+  return meta?.labelKey ? t(meta.labelKey) : (meta?.label || '')
+})
+const forwardOriginEmail = computed(() => (
+  forwardSource.value?.sourceEmail || forwardSource.value?.receiveEmail || ''
+))
 
 // 正文内联翻译：译文直接替换正文渲染，可一键切回原文。
 const aiStore = useAiStore()
@@ -1497,6 +1521,30 @@ const handleDelete = () => {
       width: fit-content;
       margin-top: 12px;
       border-radius: 10px;
+    }
+
+    /* 代收来源提示：浅色一行，不抢发件人信息的主视觉 */
+    .forward-origin {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--base-fill);
+      font-size: 12px;
+      color: var(--secondary-text-color);
+
+      .origin-text {
+        color: var(--el-text-color-regular);
+      }
+
+      .origin-reply-to {
+        padding-left: 8px;
+        border-left: 1px solid var(--light-border-color);
+        word-break: break-all;
+      }
     }
   }
 

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="email-container">
     <div class="header-actions">
       <div class="header-check">
@@ -149,6 +149,12 @@
                     <span class="unread" v-if="isMobile && (item.unread === EmailUnreadEnum.UNREAD && showUnread)" />
                     <slot name="name" :email="item"><span v-html="item.nameHtml"></span></slot>
                   </span>
+                  <span
+                    v-if="sourceChip(item)"
+                    class="source-chip"
+                    :style="{ '--chip-color': sourceChip(item).color }"
+                    :title="sourceChip(item).title"
+                  >{{ sourceChip(item).label }}</span>
                   <span class="thread-count" v-if="item.threadCount > 1" :title="$t('threadMessages', { count: item.threadCount })">
                     {{ item.threadCount }}
                   </span>
@@ -465,6 +471,8 @@ import { useUiStore } from "@/store/ui.js";
 import { useSettingStore } from "@/store/setting.js";
 import { useLabelStore } from "@/store/label.js";
 import { useAiStore } from "@/store/ai.js";
+import { useForwardSourceStore } from "@/store/forward-source.js";
+import { providerMeta } from "@/enums/forward-source-enum.js";
 import { hasPerm } from "@/perm/perm.js";
 import { sleep } from "@/utils/time-utils.js"
 import { fromNow } from "@/utils/day.js";
@@ -519,6 +527,11 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  // 合并收件箱下按 accountId 渲染代收来源徽章
+  showSourceBadge: {
+    type: Boolean,
+    default: false
+  },
   showStar: {
     type: Boolean,
     default: true
@@ -557,6 +570,20 @@ const uiStore = useUiStore();
 const emailStore = useEmailStore();
 const labelStore = useLabelStore();
 const aiStore = useAiStore();
+const forwardSourceStore = useForwardSourceStore();
+
+// 「全部收取」下把 accountId 映射回代收来源，一眼分辨这是 QQ 还是 Gmail 代收来的。
+function sourceChip(item) {
+  if (!props.showSourceBadge) return null
+  const source = forwardSourceStore.sourceOf(item?.accountId)
+  if (!source) return null
+  const meta = providerMeta(source.provider)
+  return {
+    label: meta.label,
+    color: source.color || meta.color,
+    title: `${source.displayName || meta.label}${source.sourceEmail ? ' · ' + source.sourceEmail : ''}`
+  }
+}
 
 // 列表项优先用 WS 推送的最新元数据，其次用列表接口自带的 ai。
 function aiOf(item) {
@@ -1700,6 +1727,23 @@ function renderHighlight(value) {
           font-weight: 400;
           flex-shrink: 0;
           font-variant-numeric: tabular-nums;
+        }
+
+        // 代收来源徽章：合并收件箱里区分 QQ / Gmail 等来源
+        .source-chip {
+          display: inline-flex;
+          align-items: center;
+          flex-shrink: 0;
+          padding: 0 5px;
+          height: 15px;
+          border-radius: 4px;
+          font-size: 10px;
+          font-weight: 600;
+          line-height: 1;
+          letter-spacing: 0.02em;
+          color: var(--chip-color, var(--el-color-primary));
+          background: color-mix(in srgb, var(--chip-color, var(--el-color-primary)) 14%, transparent);
+          border: 1px solid color-mix(in srgb, var(--chip-color, var(--el-color-primary)) 28%, transparent);
         }
 
         .name-skeleton {

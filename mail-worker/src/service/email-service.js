@@ -1,7 +1,7 @@
 import orm from '../entity/orm';
 import email from '../entity/email';
 import { emailListColumns, emailDetailColumns, emailBriefColumns, EMAIL_LIST_TEXT_LEN } from '../lib/email-list-columns';
-import { attConst, emailConst, isDel, settingConst, userConst } from '../const/entity-const';
+import { attConst, accountConst, emailConst, isDel, settingConst, userConst } from '../const/entity-const';
 import { and, desc, eq, gt, inArray, notInArray, lt, count, asc, sql, ne, or, like, lte, gte } from 'drizzle-orm';
 import { star } from '../entity/star';
 import settingService from './setting-service';
@@ -971,7 +971,7 @@ const emailService = {
 			if (!/no such column|has no column named/i.test(String(e?.message || ''))) {
 				throw e;
 			}
-			const { threadKey, headers, rawKey, rawSize, ...legacyValues } = values;
+			const { threadKey, headers, rawKey, rawSize, replyTo, ...legacyValues } = values;
 			console.warn('email schema not migrated yet: insert without thread_key/headers');
 			return orm(c).insert(email).values(legacyValues).returning().get();
 		}
@@ -1116,6 +1116,11 @@ const emailService = {
 
 		if (accountRow.userId !== userId) {
 			throw new BizError(t('sendEmailNotCurUser'));
+		}
+
+		// 代收通道（kind = 1）只收不发，绝不能作为发件人出现。
+		if (Number(accountRow.kind) === accountConst.kind.FORWARD) {
+			throw new BizError(t('senderAccountNotExist'));
 		}
 
 		if (c.env.admin !== userRow.email) {

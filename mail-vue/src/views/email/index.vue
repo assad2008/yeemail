@@ -11,12 +11,33 @@
                :thread="emailStore.threadMode"
                :show-labels="true"
                :show-unread="true"
+               :show-source-badge="isMergedInbox"
                :highlight-text="emailStore.searchParams.text"
                actionLeft="4px"
                @jump="jumpContent"
                @refresh-success="onRefreshSuccess"
   >
     <template #actions>
+      <template v-if="currentSource">
+        <span class="forward-chip" :style="{ '--chip-color': currentSource.color || '#409EFF' }">
+          <Icon :icon="providerMeta(currentSource.provider).icon" width="13" height="13" />
+          <span class="forward-address" :title="currentSource.receiveEmail">{{ currentSource.receiveEmail }}</span>
+          <button type="button" class="forward-mini" @click.stop="copyReceiveAddress" :aria-label="$t('copy')">
+            <Icon icon="solar:copy-outline" width="12" height="12" />
+          </button>
+        </span>
+        <el-tooltip :content="forwardPaused ? $t('forwardResume') : $t('forwardPause')" placement="bottom" :show-after="400">
+          <button
+            type="button"
+            class="action-btn"
+            :class="{ 'is-active': forwardPaused }"
+            @click.stop="toggleForwardPause"
+            :aria-label="forwardPaused ? $t('forwardResume') : $t('forwardPause')"
+          >
+            <Icon :icon="forwardPaused ? 'mdi:play-circle-outline' : 'mdi:pause-circle-outline'" width="17" height="17" />
+          </button>
+        </el-tooltip>
+      </template>
       <el-tooltip :content="$t('aiDigest')" placement="bottom" :show-after="400">
         <button
           type="button"
@@ -56,11 +77,18 @@ import emailScroll from "@/components/email-scroll/index.vue"
 import {emailList, emailDelete, emailLatest, emailRead, emailArchive} from "@/request/email.js";
 import {starAdd, starCancel} from "@/request/star.js";
 import {Icon} from "@iconify/vue";
-import {defineOptions, onBeforeUnmount, onMounted, ref, watch} from "vue";
+import {ElMessage} from "element-plus";
+import {computed, defineOptions, onBeforeUnmount, onMounted, ref, watch} from "vue";
 import {sleep} from "@/utils/time-utils.js";
 import router from "@/router/index.js";
 import {onInboxMessage, inboxWs} from "@/websocket/client.js";
 import {aiDigest} from "@/request/ai.js";
+import {useForwardSourceStore} from "@/store/forward-source.js";
+import {forwardSourceUpdate} from "@/request/forward-source.js";
+import {providerMeta, ForwardSourceStatusEnum} from "@/enums/forward-source-enum.js";
+import {useI18n} from "vue-i18n";
+
+const { t } = useI18n()
 
 defineOptions({
   name: 'email'
@@ -69,6 +97,7 @@ defineOptions({
 const emailStore = useEmailStore();
 const accountStore = useAccountStore();
 const settingStore = useSettingStore();
+const forwardSourceStore = useForwardSourceStore();
 const scroll = ref({})
 const digestShow = ref(false)
 const digestLoading = ref(false)
@@ -76,6 +105,41 @@ const digest = ref(null)
 const existIds = new Set();
 let pullTimer = null
 let unsubscribe = null
+
+// 当前选中的是代收通道时，工具栏上展示专属接收地址与暂停开关。
+const currentSource = computed(() => forwardSourceStore.sourceOf(accountStore.currentAccountId))
+const forwardPaused = computed(() => currentSource.value?.status === ForwardSourceStatusEnum.PAUSED)
+// 「全部收取」合并视图才需要来源徽章，单账号视图里每行都同源，加徽章反而是噪音。
+const isMergedInbox = computed(() => Number(accountStore.currentAccount?.allReceive) === 1)
+
+async function copyReceiveAddress() {
+  const address = currentSource.value?.receiveEmail
+  if (!address) return
+  try {
+    await navigator.clipboard.writeText(address)
+    ElMessage({ message: t('copySuccessMsg'), type: 'success', plain: true })
+  } catch (e) {
+    console.error(e)
+    ElMessage({ message: t('copyFailMsg'), type: 'error', plain: true })
+  }
+}
+
+async function toggleForwardPause() {
+  const source = currentSource.value
+  if (!source) return
+  const status = forwardPaused.value ? ForwardSourceStatusEnum.ACTIVE : ForwardSourceStatusEnum.PAUSED
+  try {
+    const updated = await forwardSourceUpdate({ sourceId: source.sourceId, status })
+    forwardSourceStore.upsert(updated)
+    ElMessage({
+      message: status === ForwardSourceStatusEnum.PAUSED ? t('forwardPausedMsg') : t('forwardResumedMsg'),
+      type: 'success',
+      plain: true
+    })
+  } catch (e) {
+    console.error(e)
+  }
+}
 
 onMounted(() => {
   emailStore.emailScroll = scroll;
@@ -140,6 +204,10 @@ function jumpContent(email) {
 
 // 推送到达：非「全部收取」时忽略其它账号的信。
 function onWsMessage(event) {
+  // 代收确认信推送只服务于配置向导，不触发列表补拉。
+  if (event?.type === 'source_verify_received') {
+    return
+  }
   const allReceive = accountStore.currentAccount.allReceive
   if (!allReceive && event?.accountId != null && Number(event.accountId) !== Number(accountStore.currentAccountId)) {
     return
@@ -263,6 +331,49 @@ function archiveMail(payload, archived) {  const data = Array.isArray(payload) ?
 <style>
 .icon {
   cursor: pointer;
+}
+
+/* 代收来源信息条：专属接收地址 + 一键复制 */
+.forward-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  max-width: 280px;
+  padding: 0 4px 0 7px;
+  margin-right: 2px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--chip-color, var(--el-color-primary));
+  background: color-mix(in srgb, var(--chip-color, var(--el-color-primary)) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--chip-color, var(--el-color-primary)) 26%, transparent);
+}
+
+.forward-chip .forward-address {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.forward-chip .forward-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.forward-chip .forward-mini:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--chip-color, var(--el-color-primary)) 18%, transparent);
 }
 
 .digest-loading {

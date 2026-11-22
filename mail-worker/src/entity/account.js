@@ -12,5 +12,7 @@ export const account = sqliteTable('account', {
 	sort: integer('sort').default(0).notNull(),
 	signature: text('signature').default('').notNull(),
 	isDel: integer('is_del').default(0).notNull(),
+	// 0 = 普通邮箱账号（可收发）；1 = 转发代收通道（仅代收，不可作为发件人）
+	kind: integer('kind').default(0).notNull(),
 });
 export default account

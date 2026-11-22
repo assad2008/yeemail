@@ -37,6 +37,7 @@ const dbInit = {
 		await this.v4_7DB(c);
 		await this.v4_8DB(c);
 		await this.v4_9DB(c);
+		await this.v5_0DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
@@ -86,6 +87,53 @@ const dbInit = {
 			} catch (e) {
 				console.warn(`sql skip:${e.message}`);
 			}
+		}
+	},
+
+	// 5.0：转发式代收聚合（account.kind 区分普通账号/代收通道、forward_source 元数据、email.reply_to）
+	async v5_0DB(c) {
+		for (const sql of [
+			`ALTER TABLE account ADD COLUMN kind INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE email ADD COLUMN reply_to TEXT NOT NULL DEFAULT ''`
+		]) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (e) {
+				console.warn(`sql skip:${e.message}`);
+			}
+		}
+
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS forward_source (
+						source_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+						user_id INTEGER NOT NULL,
+						account_id INTEGER NOT NULL,
+						provider TEXT NOT NULL DEFAULT 'custom',
+						display_name TEXT NOT NULL DEFAULT '',
+						source_email TEXT NOT NULL DEFAULT '',
+						receive_email TEXT NOT NULL,
+						color TEXT NOT NULL DEFAULT '#409EFF',
+						status TEXT NOT NULL DEFAULT 'pending',
+						auto_label_id INTEGER NOT NULL DEFAULT 0,
+						reply_account_id INTEGER NOT NULL DEFAULT 0,
+						strict_match INTEGER NOT NULL DEFAULT 0,
+						verify_email_id INTEGER NOT NULL DEFAULT 0,
+						received_count INTEGER NOT NULL DEFAULT 0,
+						last_received_at DATETIME DEFAULT '',
+						sort INTEGER NOT NULL DEFAULT 0,
+						is_del INTEGER NOT NULL DEFAULT 0,
+						create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_forward_source_account ON forward_source(account_id)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_forward_source_user ON forward_source(user_id, is_del, sort, source_id)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_account_user_kind ON account(user_id, kind, is_del)`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
 		}
 	},
 

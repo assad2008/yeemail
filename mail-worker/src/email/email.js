@@ -5,16 +5,18 @@ import settingService from '../service/setting-service';
 import attService from '../service/att-service';
 import constant from '../const/constant';
 import fileUtils from '../utils/file-utils';
-import { emailConst, isDel, settingConst } from '../const/entity-const';
+import { emailConst, accountConst, forwardSourceConst, isDel, settingConst } from '../const/entity-const';
 import emailUtils from '../utils/email-utils';
+import forwardUtils from '../utils/forward-utils';
 import roleService from '../service/role-service';
 import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
 import ruleService from '../service/rule-service';
+import forwardSourceService from '../service/forward-source-service';
 import r2Service from '../service/r2-service';
-import { notifyMailWs } from '../websocket/notify';
+import { notifyForwardVerifyWs, notifyMailWs } from '../websocket/notify';
 
 // TG 推送与 AI 摘要的竞速窗口：小模型通常 1~2 秒内返回，超时不阻塞通知。
 const TG_AI_WAIT_MS = 2500;
@@ -105,16 +107,83 @@ export async function email(message, env, ctx) {
 			email.to = [{ address: message.to, name: emailUtils.getName(message.to)}]
 		}
 
+		// 转发式代收：kind = 1 的账号是代收通道，需要额外的状态检查、防环与来源校验。
+		let forwardSource = null;
+		let forwardVerification = null;
+
+		if (account && Number(account.kind) === accountConst.kind.FORWARD) {
+			forwardSource = await forwardSourceService.selectByAccountId({ env }, account.accountId);
+
+			// 来源已删除/暂停：静默丢弃而非 setReject。Gmail/QQ 等对连续 5xx 退信会自动关闭转发，
+			// 一旦被外部停转，用户还得再去外部邮箱重新开启，体验更差。
+			if (!forwardSource) {
+				console.warn('代收来源不存在，静默丢弃:', message.to);
+				return;
+			}
+
+			if (forwardSource.status === forwardSourceConst.status.PAUSED) {
+				console.warn('代收来源已暂停，静默丢弃:', forwardSource.receiveEmail);
+				return;
+			}
+
+			const loop = forwardUtils.detectLoop({
+				headers: email.headers,
+				receiveEmail: forwardSource.receiveEmail,
+				ownDomains: env.domain || []
+			});
+
+			if (loop.loop) {
+				console.warn(`代收邮件命中防环规则(${loop.reason})，丢弃:`, forwardSource.receiveEmail);
+				return;
+			}
+
+			// 严格校验默认关闭；开启后拒绝直接投递到专属地址的非转发垃圾信。
+			if (Number(forwardSource.strictMatch) === forwardSourceConst.strictMatch.OPEN
+				&& !forwardUtils.matchSourceEmail({
+					sourceEmail: forwardSource.sourceEmail,
+					parsedEmail: email,
+					headers: email.headers
+				})) {
+				message.setReject('Forwarding source mismatch');
+				return;
+			}
+
+			// 只有 pending 状态才需要找「转发确认信」。
+			if (forwardSource.status === forwardSourceConst.status.PENDING) {
+				forwardVerification = forwardUtils.detectVerification({
+					provider: forwardSource.provider,
+					fromAddress: email.from?.address || '',
+					subject: email.subject,
+					text: email.text,
+					html: email.html
+				});
+			}
+		}
+
 		const toName = email.to.find(item => item.address === message.to)?.name || '';
 		// 只用确定性正则，毫秒级返回；需要模型的部分在落库后异步跑。
 		const code = aiService.extractCode(email, { aiCode, aiCodeFilter });
-		const fromAddress = email.from?.address || '';
+
+		// 代收时还原真实发件人：标准转发里 email.from 就是原始发件人，
+		// 少数代理转发会改写成用户自己的外部邮箱，需要从 Resent-From / Reply-To 找回来。
+		const rawFromAddress = email.from?.address || '';
+		const forwardSender = forwardSource
+			? forwardUtils.resolveSender({
+				sourceEmail: forwardSource.sourceEmail,
+				fromAddress: rawFromAddress,
+				fromName: email.from?.name,
+				headers: email.headers
+			})
+			: null;
+
+		const fromAddress = forwardSender ? forwardSender.sendEmail : rawFromAddress;
+		const fromName = forwardSender?.name || email.from?.name || emailUtils.getName(fromAddress);
 
 		const params = {
 			toEmail: message.to,
 			toName: toName,
 			sendEmail: fromAddress,
-			name: email.from?.name || emailUtils.getName(fromAddress),
+			name: fromName,
 			senderEmail: message.from || '',
 			subject: email.subject,
 			code,
@@ -123,6 +192,7 @@ export async function email(message, env, ctx) {
 			cc: email.cc ? JSON.stringify(email.cc) : '[]',
 			bcc: email.bcc ? JSON.stringify(email.bcc) : '[]',
 			recipient: JSON.stringify(email.to),
+			replyTo: forwardSender?.replyTo || '',
 			inReplyTo: email.inReplyTo,
 			relation: email.references,
 			messageId: email.messageId,
@@ -184,9 +254,35 @@ export async function email(message, env, ctx) {
 
 		emailRow = await emailService.completeReceive({ env }, account ? emailConst.status.RECEIVE : emailConst.status.NOONE, emailRow.emailId);
 
+		// 代收来源：更新统计、识别确认信、可选自动打标签。
+		if (forwardSource) {
+			try {
+				await forwardSourceService.afterReceive({ env }, forwardSource, {
+					emailRow,
+					verification: forwardVerification
+				});
+				await forwardSourceService.attachAutoLabel({ env }, forwardSource, emailRow);
+			} catch (e) {
+				console.error('代收来源统计更新失败:', e);
+			}
+
+			if (forwardVerification) {
+				notifyForwardVerifyWs(env, ctx, {
+					userId: forwardSource.userId,
+					sourceId: forwardSource.sourceId,
+					accountId: forwardSource.accountId,
+					emailId: emailRow.emailId,
+					verification: forwardVerification
+				});
+			}
+		}
+
 		// 用户规则：转发 / 软删除 / 标已读；失败不影响收信主流程。
+		// 代收邮件要跳过「转发回原外部邮箱」，否则会形成 A → Cloud Mail → A 的邮件风暴。
 		if (emailRow.userId) {
-			const ruleResult = await ruleService.applyToIncoming({ env }, message, emailRow, email, params.headers);
+			const ruleResult = await ruleService.applyToIncoming({ env }, message, emailRow, email, params.headers, {
+				excludeForward: forwardSource?.sourceEmail ? [forwardSource.sourceEmail] : []
+			});
 			if (ruleResult?.emailRow) {
 				emailRow = ruleResult.emailRow;
 			}
@@ -223,6 +319,12 @@ export async function email(message, env, ctx) {
 			const emails = forwardEmail.split(',');
 
 			await Promise.all(emails.map(async email => {
+
+				// 出站防环：目标正好是这个代收源的原邮箱时直接跳过，避免回环转发风暴。
+				if (forwardSource?.sourceEmail && String(email).trim().toLowerCase() === forwardSource.sourceEmail.toLowerCase()) {
+					console.warn(`跳过回环转发目标 ${email}（来源 ${forwardSource.sourceEmail}）`);
+					return;
+				}
 
 				try {
 					await message.forward(email);

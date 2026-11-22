@@ -5,6 +5,7 @@ import userService from './user-service';
 import emailService from './email-service';
 import orm from '../entity/orm';
 import account from '../entity/account';
+import forwardSource from '../entity/forward-source';
 import { and, asc, eq, gt, inArray, count, sql, ne, or, lt, desc } from 'drizzle-orm';
 import {accountConst, isDel, settingConst} from '../const/entity-const';
 import settingService from './setting-service';
@@ -141,6 +142,8 @@ const accountService = {
 			and(
 				eq(account.userId, userId),
 				eq(account.isDel, isDel.NORMAL),
+				// 代收通道（kind = 1）不进 "我的邮箱" 列表，也不占用普通账号配额。
+				eq(account.kind, accountConst.kind.NORMAL),
 					or(
 						lt(account.sort, lastSort),
 						and(
@@ -206,6 +209,7 @@ const accountService = {
 
 	async physicsDeleteByUserIds(c, userIds) {
 		await emailService.physicsDeleteUserIds(c, userIds);
+		await orm(c).delete(forwardSource).where(inArray(forwardSource.userId, userIds)).run();
 		await orm(c).delete(account).where(inArray(account.userId,userIds)).run();
 	},
 
@@ -218,14 +222,19 @@ const accountService = {
 			.from(account)
 			.where(and(
 				inArray(account.userId, userIds),
-				eq(account.isDel, del)
+				eq(account.isDel, del),
+				eq(account.kind, accountConst.kind.NORMAL)
 			))
 			.groupBy(account.userId)
 		return result;
 	},
 
 	async countUserAccount(c, userId) {
-		const { num } = await orm(c).select({num: count()}).from(account).where(and(eq(account.userId, userId),eq(account.isDel, isDel.NORMAL))).get();
+		const { num } = await orm(c).select({num: count()}).from(account).where(and(
+			eq(account.userId, userId),
+			eq(account.isDel, isDel.NORMAL),
+			eq(account.kind, accountConst.kind.NORMAL)
+		)).get();
 		return num;
 	},
 
@@ -270,8 +279,15 @@ const accountService = {
 
 		const userRow = await userService.selectByIdIncludeDel(c, userId);
 
-		const list = await orm(c).select().from(account).where(and(eq(account.userId, userId),ne(account.email,userRow.email))).limit(size).offset(num);
-		const { total } = await orm(c).select({ total: count() }).from(account).where(eq(account.userId, userId)).get();
+		const list = await orm(c).select().from(account).where(and(
+			eq(account.userId, userId),
+			ne(account.email, userRow.email),
+			eq(account.kind, accountConst.kind.NORMAL)
+		)).limit(size).offset(num);
+		const { total } = await orm(c).select({ total: count() }).from(account).where(and(
+			eq(account.userId, userId),
+			eq(account.kind, accountConst.kind.NORMAL)
+		)).get();
 
 		return { list, total }
 	},
@@ -279,6 +295,7 @@ const accountService = {
 	async physicsDelete(c, params) {
 		const { accountId } = params
 		await emailService.physicsDeleteByAccountId(c, accountId)
+		await orm(c).delete(forwardSource).where(eq(forwardSource.accountId, accountId)).run();
 		await orm(c).delete(account).where(eq(account.accountId, accountId)).run();
 	},
 

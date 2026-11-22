@@ -11,6 +11,32 @@ export const accountConst = {
 	allReceive: {
 		CLOSE: 0,
 		OPEN: 1
+	},
+	// 0 = 普通邮箱账号（可收发）；1 = 转发代收通道（仅代收，不可作为发件人）
+	kind: {
+		NORMAL: 0,
+		FORWARD: 1
+	}
+}
+
+export const forwardSourceConst = {
+	provider: {
+		GMAIL: 'gmail',
+		QQ: 'qq',
+		NETEASE: '163',
+		OUTLOOK: 'outlook',
+		ICLOUD: 'icloud',
+		FEISHU: 'feishu',
+		CUSTOM: 'custom'
+	},
+	status: {
+		PENDING: 'pending',
+		ACTIVE: 'active',
+		PAUSED: 'paused'
+	},
+	strictMatch: {
+		CLOSE: 0,
+		OPEN: 1
 	}
 }
 
