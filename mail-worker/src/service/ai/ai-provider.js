@@ -101,6 +101,27 @@ async function resolveConfig(c, tier = 'fast') {
 	return { provider, model };
 }
 
+// Workers AI 的流式返回有两种格式：
+// 1) 原生文本生成模型：{ response: "增量" }
+// 2) OpenAI 兼容模型（DeepSeek/Qwen/Llama 等）：{ choices: [{ delta: { content: "增量" } }] }
+// 只认第一种会让第二类模型一字节都读不到，最终表现为「AI 服务暂时不可用」。
+function extractStreamDelta(payload) {
+	if (!payload || typeof payload !== 'object') {
+		return '';
+	}
+	if (typeof payload.response === 'string' && payload.response) {
+		return payload.response;
+	}
+	const choice = payload.choices?.[0];
+	if (choice?.delta?.content != null) {
+		return contentToText(choice.delta.content);
+	}
+	if (choice?.message?.content != null) {
+		return contentToText(choice.message.content);
+	}
+	return '';
+}
+
 function extractWorkersText(result) {
 	if (typeof result === 'string') {
 		return result;
@@ -316,7 +337,7 @@ async function* callWorkersStream(c, config, options) {
 
 	for await (const payload of iterateSSE(stream)) {
 		usage = normalizeUsage(payload?.usage) || usage;
-		const delta = typeof payload?.response === 'string' ? payload.response : '';
+		const delta = extractStreamDelta(payload);
 		if (delta) {
 			yield delta;
 		}
@@ -328,6 +349,7 @@ const aiProvider = {
 	resolveConfig,
 	normalizeUsage,
 	estimateUsage,
+	extractStreamDelta,
 
 	// 非流式：返回文本 + 用量（上游没给 usage 时按本地估算，标记 estimated）。
 	async chatJson(c, options = {}) {

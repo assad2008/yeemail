@@ -154,6 +154,7 @@ app.post('/ai/summarize', async (c) => {
 			if (!emitted) {
 				await aiQuota.refundActive(c, userId).catch(() => {});
 			}
+			console.warn('ai summarize failed:', error?.message);
 			aiService.scheduleUsage(c, aiService.recordUsage(c, {
 				userId,
 				day: aiQuota.dayKey(),
