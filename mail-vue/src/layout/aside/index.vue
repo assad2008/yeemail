@@ -1,7 +1,7 @@
 <template>
   <aside class="aside-shell" :class="{ 'is-collapsed': collapsed }">
     <el-tooltip :disabled="!collapsed" :content="settingStore.settings.title" placement="right" :show-after="200">
-      <div class="brand-header" :class="{ 'title-display': titleUsesDisplayFont }">
+      <div class="brand-header">
         <img class="logo" :src="logoSrc" alt="" @error="onLogoError" />
         <div v-if="!collapsed" class="brand-title" :title="settingStore.settings.title">{{ settingStore.settings.title }}</div>
       </div>
@@ -291,7 +291,6 @@ const logoSrc = computed(() => {
   }
   return cvtR2Url(logo)
 })
-const titleUsesDisplayFont = computed(() => !/\p{Script=Han}/u.test(settingStore.settings.title || ''))
 const unreadTotal = computed(() => Number(emailStore.unreadTotal || 0))
 
 watch(() => settingStore.settings.logo, () => {
@@ -330,14 +329,6 @@ function onLabelsChanged() {
 </script>
 
 <style lang="scss" scoped>
-@font-face {
-  font-family: "BAHAMASB";
-  src: url("/fonts/BAHAMASB.woff") format("woff");
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
-
 .aside-shell {
   width: 232px;
   height: 100%;
@@ -413,19 +404,14 @@ function onLabelsChanged() {
   }
 
   .brand-title {
-    font-size: 16px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", sans-serif;
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: 0.01em;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-
-  &.title-display .brand-title {
-    font-family: "BAHAMASB", Inter, "Helvetica Neue", Helvetica, sans-serif;
-    font-size: 20px;
-    font-weight: normal;
-    letter-spacing: 0.01em;
   }
 }
 
