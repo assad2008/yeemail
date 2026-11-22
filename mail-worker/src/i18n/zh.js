@@ -20,6 +20,8 @@ const zh = {
 	outboxTimeRange: '定时时间需在未来一年内',
 	outboxTooLarge: '定时邮件内容过大',
 	outboxNotRetryable: '该任务当前不可重试',
+	labelNameRequired: '标签名称不能为空',
+	labelLimitReached: '标签数量已达上限',
 	notExistDomain: '不存在的邮箱域名',
 	isDelAccount: '该邮箱已被注销',
 	isRegAccount: '该邮箱已被注册',

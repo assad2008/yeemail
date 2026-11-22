@@ -1,4 +1,5 @@
 <template>
+  <div>
   <div class="send" v-show="show">
     <div class="write-box">
       <div class="title">
@@ -192,16 +193,22 @@
       </div>
     </el-dialog>
   </div>
+
+    <div class="undo-send-bar" v-if="pendingSend">
+      <span class="undo-text">{{ $t('sendCountdown', { seconds: pendingSeconds }) }}</span>
+      <button type="button" class="undo-btn" @click="undoPendingSend">{{ $t('undoSend') }}</button>
+    </div>
+  </div>
 </template>
 <script setup>
 import tinyEditor from '@/components/tiny-editor/index.vue'
 import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed} from "vue";
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
-import {emailSend} from "@/request/email.js";
 import {contactDelete, contactImport, contactList, contactRecord} from "@/request/contact.js";
 import {draftDelete, draftSave} from "@/request/draft.js";
 import {outboxSchedule} from "@/request/outbox.js";
+import {getUndoSeconds, enqueueSend, cancelSend, isSendScheduled, scheduleSend as scheduleQueuedSend} from "@/utils/send-queue.js";
 import {prepareDraftAttachments} from "@/utils/draft.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
@@ -241,6 +248,9 @@ const scheduleTime = ref(null)
 const scheduleLoading = ref(false)
 let percentMessage = null
 let sending = false
+const pendingSend = ref(null)
+const pendingSeconds = ref(0)
+let pendingTimer = null
 const defValue = ref('')
 const contactsTabRef = ref({})
 const serverContacts = ref([])
@@ -684,87 +694,96 @@ async function sendEmail() {
     return
   }
 
-  percentMessage = ElMessage({
-    message: () => h(sendPercent, {value: percent.value, desc: t('sending')}),
-    dangerouslyUseHTMLString: true,
-    plain: true,
-    duration: 0,
-    customClass: 'message-bottom'
-  })
-
   sending = true
-
-  show.value = false
-
-  emailSend(form, (e) => {
-    percent.value = Math.round((e.loaded * 98) / e.total)
-  }).then(result => {
-    const emailList = Array.isArray(result) ? result : result.emails
-    const email = emailList[0]
-    emailList.forEach(item => {
-      emailStore.sendScroll?.addItem(item)
-    })
-
-    userStore.refreshUserInfo();
-    addRecipientRecord();
-
-    if (result.failedRecipients?.length) {
-      form.receiveEmail = result.failedRecipients
-      show.value = true
-      ElNotification({
-        title: t('partialSendMsg', {count: emailList.length, failed: result.failedRecipients.length}),
-        type: 'warning',
-        message: result.error,
-        position: 'bottom-right'
-      })
-      return
+  try {
+    // 先入队再倒计时：撤销窗口内不发信，关掉页面后由 send-queue 补发。
+    const record = await enqueueSend(form)
+    const undoSeconds = getUndoSeconds()
+    if (undoSeconds > 0) {
+      pendingSend.value = record
+      pendingSeconds.value = Math.max(1, Math.round((Number(record.dueAt) - Date.now()) / 1000))
+      startPendingTimer()
     }
 
-    ElNotification({
-      title: t('sendSuccessMsg'),
-      type: "success",
-      message: h('span', {style: 'color: teal'}, email.subject),
-      position: 'bottom-right'
+    scheduleQueuedSend(record, {
+      onSent: () => clearPending(record),
+      onError: () => {
+        clearPending(record)
+        restoreFromRecord(record)
+      }
     })
-
-    const sentDraftId = form.draftId
-    const sentLocalDraftId = form.localDraftId
-    if (sentDraftId || sentLocalDraftId) {
-      void (async () => {
-        try {
-          if (sentDraftId) {
-            await draftDelete(sentDraftId)
-          }
-          if (sentLocalDraftId) {
-            await db.value.draft.delete(sentLocalDraftId)
-            await db.value.att.delete(sentLocalDraftId)
-          }
-          draftStore.refreshList++
-        } catch (e) {
-          console.error(e)
-        }
-      })()
-    }
 
     show.value = false
-    resetForm();
-  }).catch((e) => {
-    ElNotification({
-      title: t('sendFailMsg'),
-      type: e.code === 403 ? 'warning' : 'error',
-      message: h('span', {style: 'color: teal'}, e.message),
-      position: 'bottom-right'
-    })
-    if (e.code === 401) {
-      localStorage.removeItem('token');
-      router.replace('/login');
-    }
-    show.value = true
-    addRecipientRecord();
-  }).finally(() => {
-    percentMessage.close()
-    percent.value = 0
+    resetForm()
+  } finally {
     sending = false
+  }
+}
+
+function startPendingTimer() {
+  clearPendingTimer()
+  pendingTimer = setInterval(() => {
+    pendingSeconds.value -= 1
+    if (pendingSeconds.value <= 0) {
+      clearPendingTimer()
+      pendingSend.value = null
+    }
+  }, 1000)
+}
+
+function clearPendingTimer() {
+  if (pendingTimer) {
+    clearInterval(pendingTimer)
+    pendingTimer = null
+  }
+}
+
+function clearPending(record) {
+  if (pendingSend.value && pendingSend.value.id === record.id) {
+    clearPendingTimer()
+    pendingSend.value = null
+  }
+}
+
+async function undoPendingSend() {
+  const record = pendingSend.value
+  if (!record) return
+  if (!isSendScheduled(record)) {
+    clearPending(record)
+    return
+  }
+  clearPendingTimer()
+  pendingSend.value = null
+  await cancelSend(record)
+  restoreFromRecord(record)
+  ElMessage({ message: t('undoSendCanceled'), type: 'success', plain: true })
+}
+
+// 撤销或发送失败时，把快照写回写信窗口，避免用户重新输入。
+function restoreFromRecord(record) {
+  form.sendEmail = record.sendEmail
+  form.receiveEmail = [...(record.receiveEmail || [])]
+  form.ccEmail = [...(record.ccEmail || [])]
+  form.bccEmail = [...(record.bccEmail || [])]
+  form.accountId = record.accountId
+  form.name = record.name
+  form.subject = record.subject || ''
+  form.content = record.content || ''
+  form.text = record.text || ''
+  form.sendType = record.sendType || ''
+  form.manyType = record.manyType || 'together'
+  form.emailId = record.emailId || 0
+  form.attachments = (record.attachments || []).map(item => ({ ...item }))
+  form.draftId = record.draftId || null
+  form.localDraftId = record.localDraftId || 0
+  showCc.value = form.ccEmail.length > 0
+  showBcc.value = form.bccEmail.length > 0
+  defValue.value = ''
+  show.value = true
+  nextTick(() => {
+    defValue.value = form.content
+    editor.value?.setContent?.(form.content)
+    editor.value?.focus?.()
   })
 }
 
@@ -834,6 +853,8 @@ function openForward(email) {
 
   setTimeout(() => {
     defValue.value = `
+      ${signatureHtml()}
+      ${signatureHtml() ? '<br>' : ''}
       ${formatImage(email.content) || `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${email.text}</pre>`}
     `
     open()
@@ -867,6 +888,7 @@ function openReply(email) {
 
   setTimeout(() => {
     defValue.value = `
+    ${signatureHtml()}
     <div></div>
     <div>
     <br>
@@ -895,6 +917,16 @@ function formatImage(content) {
   return content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
 }
 
+function signatureHtml() {
+  const accountSignature = String(accountStore.currentAccount?.signature || '').trim()
+  const userSignature = String(userStore.user?.signature || '').trim()
+  const raw = accountSignature || userSignature
+  if (!raw) {
+    return ''
+  }
+  return `<div class="mail-signature" style="margin-top:16px">${raw}</div>`
+}
+
 function open() {
   if (!accountStore.currentAccount.email) {
     form.sendEmail = userStore.user.email;
@@ -905,6 +937,18 @@ function open() {
     form.accountId = accountStore.currentAccount.accountId;
     form.name = accountStore.currentAccount.name;
   }
+
+  // 新写邮件（非回复/转发）插入签名；用户可以在正文里直接改。
+  const signature = signatureHtml()
+  if (signature && !form.sendType && !form.content) {
+    form.content = signature
+    defValue.value = ''
+    nextTick(() => {
+      defValue.value = signature
+      editor.value?.setContent?.(signature)
+    })
+  }
+
   show.value = true;
   editor.value.focus()
 }
@@ -1434,5 +1478,49 @@ async function close() {
 
 .icon {
   cursor: pointer;
+}
+
+.undo-send-bar {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border-radius: 12px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--light-border-color);
+  box-shadow: var(--shadow-elevated);
+
+  .undo-text {
+    font-size: 13px;
+    color: var(--el-text-color-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .undo-btn {
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--el-color-primary);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+
+    &:hover {
+      filter: brightness(1.05);
+    }
+  }
+
+  @media (max-width: 767px) {
+    right: 12px;
+    left: 12px;
+    bottom: 12px;
+    justify-content: space-between;
+  }
 }
 </style>

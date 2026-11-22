@@ -29,6 +29,7 @@
           >
             <span class="nav-icon"><Icon icon="hugeicons:mailbox-01" width="18" height="18" /></span>
             <span v-if="!collapsed" class="menu-name">{{ $t('inbox') }}</span>
+            <span v-if="unreadTotal > 0" class="nav-count">{{ unreadTotal > 99 ? '99+' : unreadTotal }}</span>
           </button>
         </el-tooltip>
 
@@ -84,6 +85,19 @@
           </button>
         </el-tooltip>
 
+        <el-tooltip :disabled="!collapsed" :content="$t('archive')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': isNavActive('archive', 'archive') }"
+            @click="router.push({ name: 'archive' })"
+            :aria-label="$t('archive')"
+          >
+            <span class="nav-icon"><Icon icon="mdi:archive-outline" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('archive') }}</span>
+          </button>
+        </el-tooltip>
+
         <el-tooltip :disabled="!collapsed" :content="$t('contacts')" placement="right" :show-after="150">
           <button
             type="button"
@@ -96,6 +110,59 @@
             <span v-if="!collapsed" class="menu-name">{{ $t('contacts') }}</span>
           </button>
         </el-tooltip>
+
+        <div class="label-section">
+          <div class="label-head" v-if="!collapsed">
+            <span class="label-title">{{ $t('labels') }}</span>
+            <el-tooltip :content="$t('labelManage')" placement="right" :show-after="200">
+              <button type="button" class="label-manage-btn" :aria-label="$t('labelManage')" @click="labelManageShow = true">
+                <Icon icon="mdi:cog-outline" width="14" height="14" />
+              </button>
+            </el-tooltip>
+          </div>
+
+          <el-tooltip
+            v-for="item in labelStore.folders"
+            :key="'folder-' + item.labelId"
+            :disabled="!collapsed"
+            :content="item.name"
+            placement="right"
+            :show-after="150"
+          >
+            <button
+              type="button"
+              class="nav-item label-item"
+              :class="{ 'is-active': isLabelActive(item.labelId) }"
+              @click="openLabel(item)"
+              :aria-label="item.name"
+            >
+              <span class="nav-icon"><Icon icon="mdi:folder-outline" width="17" height="17" :color="item.color || undefined" /></span>
+              <span v-if="!collapsed" class="menu-name">{{ item.name }}</span>
+              <span v-if="!collapsed && item.unread" class="nav-count">{{ item.unread > 99 ? '99+' : item.unread }}</span>
+            </button>
+          </el-tooltip>
+
+          <el-tooltip
+            v-for="item in labelStore.tags"
+            :key="'tag-' + item.labelId"
+            :disabled="!collapsed"
+            :content="item.name"
+            placement="right"
+            :show-after="150"
+          >
+            <button
+              type="button"
+              class="nav-item label-item"
+              :class="{ 'is-active': isLabelActive(item.labelId) }"
+              @click="openLabel(item)"
+              :aria-label="item.name"
+            >
+              <span class="nav-icon"><Icon icon="mdi:label-outline" width="16" height="16" :color="item.color || undefined" /></span>
+              <span v-if="!collapsed" class="menu-name">{{ item.name }}</span>
+              <span v-if="!collapsed && item.unread" class="nav-count">{{ item.unread > 99 ? '99+' : item.unread }}</span>
+            </button>
+          </el-tooltip>
+        </div>
 
         <div
           class="manage-section"
@@ -184,16 +251,21 @@
         </el-tooltip>
       </nav>
     </el-scrollbar>
+
+    <labelManage v-model="labelManageShow" @changed="onLabelsChanged" />
   </aside>
 </template>
 
 <script setup>
 import router from "@/router/index.js";
-import { computed } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { Icon } from "@iconify/vue";
 import { useSettingStore } from "@/store/setting.js";
 import { useUiStore } from "@/store/ui.js";
+import { useEmailStore } from "@/store/email.js";
+import { useLabelStore } from "@/store/label.js";
+import labelManage from "@/components/label-manage/index.vue";
 import { hasPerm } from "@/perm/perm.js";
 
 defineProps({
@@ -205,9 +277,17 @@ defineProps({
 
 const settingStore = useSettingStore();
 const uiStore = useUiStore();
+const emailStore = useEmailStore();
+const labelStore = useLabelStore();
 const route = useRoute();
+const labelManageShow = ref(false);
 const logoUrl = `${import.meta.env.BASE_URL}mail.png`
 const titleUsesDisplayFont = computed(() => !/\p{Script=Han}/u.test(settingStore.settings.title || ''))
+const unreadTotal = computed(() => Number(emailStore.unreadTotal || 0))
+
+onMounted(() => {
+  labelStore.refresh()
+})
 
 function openCompose() {
   uiStore.writerRef.open()
@@ -215,6 +295,18 @@ function openCompose() {
 
 function isNavActive(metaName, mailboxName) {
   return route.meta.name === metaName || (route.meta.name === 'content' && route.params.mailbox === mailboxName)
+}
+
+function isLabelActive(labelId) {
+  return route.meta.name === 'label' && Number(route.params.labelId) === Number(labelId)
+}
+
+function openLabel(item) {
+  router.push({ name: 'label', params: { labelId: item.labelId } })
+}
+
+function onLabelsChanged() {
+  labelStore.refresh(true)
 }
 </script>
 
@@ -454,6 +546,77 @@ function isNavActive(metaName, mailboxName) {
     .nav-icon {
       color: var(--aside-menu-active-color);
     }
+  }
+}
+
+.nav-count {
+  margin-left: auto;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--el-color-primary);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.label-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 4px;
+}
+
+.label-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 4px;
+
+  .label-title {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--aside-muted-color);
+  }
+
+  .label-manage-btn {
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--aside-muted-color);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--aside-menu-hover-background);
+      color: var(--el-text-color-primary);
+    }
+  }
+}
+
+.label-item {
+  height: 34px;
+  font-size: 13.5px;
+
+  .nav-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .menu-name {
+    flex: 1;
+    min-width: 0;
   }
 }
 

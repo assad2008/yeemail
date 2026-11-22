@@ -29,6 +29,8 @@ import forwardMime from '../utils/forward-mime';
 import verifyUtils from '../utils/verify-utils';
 import { notifyMailWsFromContext } from '../websocket/notify';
 import proxyService from './proxy-service';
+import emailScope from '../lib/email-scope';
+import labelService from './label-service';
 
 const emailService = {
 
@@ -46,6 +48,13 @@ const emailService = {
 			searchType,
 			startDate,
 			endDate,
+			archived,
+			labelId,
+			unreadOnly,
+			starredOnly,
+			hasAtt,
+			domain,
+			thread,
 		} = params;
 
 		size = Number(size);
@@ -94,6 +103,12 @@ const emailService = {
 			searchType,
 			startDate,
 			endDate,
+			archived,
+			labelId,
+			unreadOnly,
+			starredOnly,
+			hasAtt,
+			domain,
 		});
 		const countFilters = this.emailListFilters({
 			userId,
@@ -105,7 +120,37 @@ const emailService = {
 			searchType,
 			startDate,
 			endDate,
+			archived,
+			labelId,
+			unreadOnly,
+			starredOnly,
+			hasAtt,
+			domain,
 		});
+
+		// 会话视图：按 thread_key 聚合成一行，详情仍走 /email/thread。
+		if (Number(thread) === 1) {
+			return this.threadList(c, {
+				userId,
+				accountId,
+				type,
+				allReceive,
+				emailId,
+				timeSort,
+				size,
+				full,
+				archived,
+				labelId,
+				unreadOnly,
+				starredOnly,
+				hasAtt,
+				domain,
+				text,
+				searchType,
+				startDate,
+				endDate,
+			});
+		}
 		const columns = full ? emailListColumns : emailBriefColumns;
 
 		const query = orm(c)
@@ -169,6 +214,8 @@ const emailService = {
 			this.applyListText(list);
 		}
 
+		await this.attachLabels(c, userId, list);
+
 		if (!latestEmail) {
 			latestEmail = {
 				emailId: 0,
@@ -215,6 +262,7 @@ const emailService = {
 		row.listText = this.toListText(row);
 		row.attList = await attService.selectByEmailIds(c, [emailId]);
 		await proxyService.rewriteList(c, [row]);
+		await this.attachLabels(c, userId, [row]);
 		return row;
 	},
 
@@ -261,7 +309,152 @@ const emailService = {
 			delete item.content;
 		}
 
+		await this.attachLabels(c, userId, list);
+
 		return list;
+	},
+
+	// 会话列表：先按 thread_key 聚合出每条的「最新邮件 id / 总数 / 未读数」，
+	// 再按 id 取最新一封的摘要。分页游标用会话内最大 emailId（HAVING 过滤）。
+	async threadList(c, params) {
+		const {
+			userId,
+			accountId,
+			type,
+			allReceive,
+			emailId,
+			timeSort,
+			size,
+			full,
+			archived,
+			labelId,
+			unreadOnly,
+			starredOnly,
+			hasAtt,
+			domain,
+			text,
+			searchType,
+			startDate,
+			endDate,
+		} = params;
+
+		const filterParams = {
+			userId,
+			accountId,
+			type,
+			allReceive,
+			text,
+			searchType,
+			startDate,
+			endDate,
+			archived,
+			labelId,
+			unreadOnly,
+			starredOnly,
+			hasAtt,
+			domain,
+		};
+
+		const filters = this.emailListFilters(filterParams);
+		const countFilters = this.emailListFilters({ ...filterParams, withCursor: false });
+
+		const latestExpr = sql`MAX(${email.emailId})`;
+
+		let groupQuery = orm(c).select({
+			threadKey: email.threadKey,
+			latestId: sql`MAX(${email.emailId})`.as('latest_id'),
+			threadCount: count(),
+			threadUnread: sql`SUM(CASE WHEN ${email.unread} = ${emailConst.unread.UNREAD} THEN 1 ELSE 0 END)`.as('thread_unread')
+		})
+			.from(email)
+			.innerJoin(account, eq(account.accountId, email.accountId))
+			.where(and(...filters))
+			.groupBy(email.threadKey);
+
+		if (emailId) {
+			groupQuery = groupQuery.having(timeSort
+				? sql`${latestExpr} > ${emailId}`
+				: sql`${latestExpr} < ${emailId}`);
+		}
+
+		const groupQueryResult = groupQuery
+			.orderBy(timeSort ? asc(latestExpr) : desc(latestExpr))
+			.limit(size)
+			.all();
+
+		const totalQuery = orm(c).select({
+			total: sql`COUNT(DISTINCT ${email.threadKey})`.as('total')
+		})
+			.from(email)
+			.innerJoin(account, eq(account.accountId, email.accountId))
+			.where(and(...countFilters))
+			.get();
+
+		const [groups, totalRow] = await Promise.all([groupQueryResult, totalQuery]);
+
+		const latestIds = groups.map(group => Number(group.latestId)).filter(Boolean);
+		const columns = full ? emailListColumns : emailBriefColumns;
+
+		const items = latestIds.length === 0 ? [] : await orm(c).select({
+			...columns,
+			starId: star.starId
+		})
+			.from(email)
+			.leftJoin(
+				star,
+				and(
+					eq(star.emailId, email.emailId),
+					eq(star.userId, userId)
+				)
+			)
+			.where(inArray(email.emailId, latestIds))
+			.all();
+
+		const itemMap = new Map(items.map(item => [item.emailId, item]));
+		let list = groups.map(group => {
+			const item = itemMap.get(Number(group.latestId));
+			if (!item) {
+				return null;
+			}
+
+			const threadUnread = Number(group.threadUnread || 0);
+			return {
+				...item,
+				threadKey: group.threadKey,
+				threadCount: Number(group.threadCount || 1),
+				threadUnread,
+				unread: threadUnread > 0 ? emailConst.unread.UNREAD : emailConst.unread.READ,
+				isStar: item.starId != null ? 1 : 0
+			};
+		}).filter(Boolean);
+
+		if (full) {
+			await this.emailAddAtt(c, list);
+		} else {
+			this.applyListText(list);
+		}
+
+		await this.attachLabels(c, userId, list);
+
+		const latestEmail = list.length > 0
+			? { emailId: list[0].emailId, accountId: list[0].accountId, userId }
+			: { emailId: 0, accountId, userId };
+
+		return { list, total: Number(totalRow?.total || 0), latestEmail };
+	},
+
+	// 列表/详情统一挂标签：labels 为多选标签，folder 为互斥文件夹。
+	async attachLabels(c, userId, list) {
+		if (!list?.length) {
+			return;
+		}
+
+		const map = await labelService.labelsByEmailIds(c, userId, list.map(item => item.emailId));
+		for (const item of list) {
+			const rows = map.get(item.emailId) || [];
+			item.labels = rows.filter(row => row.type === 0);
+			item.folder = rows.find(row => row.type === 1) || null;
+		}
 	},
 
 	toListText(item) {
@@ -310,6 +503,12 @@ const emailService = {
 		searchType,
 		startDate,
 		endDate,
+		archived,
+		labelId,
+		unreadOnly,
+		starredOnly,
+		hasAtt,
+		domain,
 	}) {
 		const conditions = [
 			eq(email.userId, userId),
@@ -322,6 +521,41 @@ const emailService = {
 		}
 		if (withCursor && emailId) {
 			conditions.push(timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId));
+		}
+
+		// archived 显式传 0/1 时才过滤；不传表示包含归档（全部邮件/管理列表）。
+		if (Number(archived) === 1) {
+			conditions.push(eq(email.archived, 1));
+		} else if (Number(archived) === 0 && archived !== '' && archived != null) {
+			conditions.push(eq(email.archived, 0));
+		}
+
+		if (Number(labelId) > 0) {
+			conditions.push(sql`${email.emailId} IN (
+				SELECT el.email_id FROM email_label AS el
+				WHERE el.user_id = ${userId} AND el.label_id = ${Number(labelId)}
+			)`);
+		}
+
+		if (Number(unreadOnly) === 1) {
+			conditions.push(eq(email.unread, emailConst.unread.UNREAD));
+		}
+
+		if (Number(starredOnly) === 1) {
+			conditions.push(sql`${email.emailId} IN (
+				SELECT s.email_id FROM star AS s WHERE s.user_id = ${userId}
+			)`);
+		}
+
+		if (Number(hasAtt) === 1) {
+			conditions.push(sql`${email.emailId} IN (
+				SELECT a.email_id FROM attachments AS a WHERE a.status = '0'
+			)`);
+		}
+
+		const domainValue = String(domain ?? '').trim().replace(/^@+/, '');
+		if (domainValue) {
+			conditions.push(this.emailAddressCondition(`%@${domainValue}`));
 		}
 
 		if (text?.trim() && searchType) {
@@ -431,25 +665,26 @@ const emailService = {
 	},
 
 	async delete(c, params, userId) {
-		const { emailIds } = params;
-		const emailIdList = emailIds.split(',').map(Number);
-		const { syncDelete } = await settingService.query(c);
-
-		if (syncDelete === settingConst.syncDelete.OPEN) {
-			const owned = await orm(c).select({ emailId: email.emailId }).from(email)
-				.where(and(eq(email.userId, userId), inArray(email.emailId, emailIdList)))
-				.all();
-			const ownedIds = owned.map(row => row.emailId);
-			if (ownedIds.length) {
-				await this.physicsDelete(c, { emailIds: ownedIds.join(',') });
-			}
+		const emailIds = await emailScope.resolveEmailIds(c, userId, params);
+		if (emailIds.length === 0) {
 			return;
 		}
 
-		await orm(c).update(email).set({ isDel: isDel.DELETE }).where(
+		const { syncDelete } = await settingService.query(c);
+
+		if (syncDelete === settingConst.syncDelete.OPEN) {
+			await this.physicsDelete(c, { emailIds: emailIds.join(',') });
+			return;
+		}
+
+		// delete_time 用于回收站保留期（默认 30 天）计算，老数据为空时回退 create_time。
+		await orm(c).update(email).set({
+			isDel: isDel.DELETE,
+			deleteTime: dayjs().format('YYYY-MM-DD HH:mm:ss')
+		}).where(
 			and(
 				eq(email.userId, userId),
-				inArray(email.emailId, emailIdList)))
+				inArray(email.emailId, emailIds)))
 			.run();
 	},
 
@@ -532,12 +767,12 @@ const emailService = {
 
 	// 还原回收站邮件：只还原仍属于当前用户且处于已删除状态的行。
 	async restore(c, params, userId) {
-		const emailIds = this.parseEmailIds(params.emailIds);
+		const emailIds = await emailScope.resolveEmailIds(c, userId, params);
 		if (emailIds.length === 0) {
 			return;
 		}
 
-		await orm(c).update(email).set({ isDel: isDel.NORMAL }).where(
+		await orm(c).update(email).set({ isDel: isDel.NORMAL, deleteTime: '' }).where(
 			and(
 				eq(email.userId, userId),
 				eq(email.isDel, isDel.DELETE),
@@ -547,7 +782,7 @@ const emailService = {
 
 	// 彻底删除回收站邮件：先确认归属，再清附件/星标/原文。
 	async physicsDeleteOwn(c, params, userId) {
-		const emailIds = this.parseEmailIds(params.emailIds);
+		const emailIds = await emailScope.resolveEmailIds(c, userId, params);
 		if (emailIds.length === 0) {
 			return;
 		}
@@ -565,6 +800,83 @@ const emailService = {
 		}
 
 		await this.physicsDelete(c, { emailIds: ownedIds.join(',') });
+	},
+
+	// 归档 / 取消归档：支持按 emailIds 或 threadKeys（会话视图整条会话）。
+	async archive(c, params, userId) {
+		const emailIds = await emailScope.resolveEmailIds(c, userId, params);
+		if (emailIds.length === 0) {
+			return 0;
+		}
+
+		await orm(c).update(email).set({
+			archived: Number(params.archived) === 1 ? 1 : 0
+		}).where(and(
+			eq(email.userId, userId),
+			inArray(email.emailId, emailIds)
+		)).run();
+
+		return emailIds.length;
+	},
+
+	// 收件箱未读角标：按账号聚合，只统计未删除、未归档的收信。
+	async unreadCounts(c, userId) {
+		const rows = await orm(c).select({
+			accountId: email.accountId,
+			total: count()
+		})
+			.from(email)
+			.innerJoin(account, eq(account.accountId, email.accountId))
+			.where(and(
+				eq(email.userId, userId),
+				eq(email.type, emailConst.type.RECEIVE),
+				eq(email.isDel, isDel.NORMAL),
+				eq(email.archived, 0),
+				eq(email.unread, emailConst.unread.UNREAD),
+				eq(account.isDel, isDel.NORMAL)
+			))
+			.groupBy(email.accountId)
+			.all();
+
+		return {
+			total: rows.reduce((sum, row) => sum + Number(row.total || 0), 0),
+			accounts: rows.map(row => ({ accountId: row.accountId, unread: Number(row.total || 0) }))
+		};
+	},
+
+	// 回收站保留期（默认 30 天，可用环境变量 trash_retain_days 覆盖）到点彻底删除。
+	async purgeDeleted(c) {
+		const envDays = Number(c.env.trash_retain_days);
+		const days = Number.isFinite(envDays) && envDays > 0 ? envDays : 30;
+		const cutoff = dayjs().subtract(days, 'day').format('YYYY-MM-DD HH:mm:ss');
+		const batchSize = 90;
+		let removed = 0;
+
+		for (let round = 0; round < 20; round++) {
+			const rows = await orm(c).select({ emailId: email.emailId }).from(email)
+				.where(and(
+					eq(email.isDel, isDel.DELETE),
+					or(
+						sql`(${email.deleteTime} <> '' AND ${email.deleteTime} < ${cutoff})`,
+						and(eq(email.deleteTime, ''), lt(email.createTime, cutoff))
+					)
+				))
+				.limit(batchSize)
+				.all();
+
+			if (rows.length === 0) {
+				break;
+			}
+
+			await this.physicsDelete(c, { emailIds: rows.map(row => row.emailId).join(',') });
+			removed += rows.length;
+
+			if (rows.length < batchSize) {
+				break;
+			}
+		}
+
+		return removed;
 	},
 
 	// 清空回收站：分批彻底删除，避免一次 subrequest 过多。
@@ -1470,6 +1782,7 @@ const emailService = {
 					gt(email.emailId, emailId),
 					eq(email.userId, userId),
 					eq(email.isDel, isDel.NORMAL),
+					eq(email.archived, 0),
 					eq(account.isDel, isDel.NORMAL),
 					allReceive ? undefined : eq(email.accountId, accountId),
 					eq(email.type, emailConst.type.RECEIVE)
@@ -1481,6 +1794,7 @@ const emailService = {
 		for (const item of list) {
 			item.listText = this.toListText(item);
 		}
+		await this.attachLabels(c, userId, list);
 		return list;
 	},
 
@@ -1489,6 +1803,7 @@ const emailService = {
 		emailIds = emailIds.split(',').map(Number);
 		await attService.removeByEmailIds(c, emailIds);
 		await starService.removeByEmailIds(c, emailIds);
+		await labelService.removeByEmailIds(c, emailIds);
 		await this.removeRawByEmailIds(c, emailIds);
 		await orm(c).delete(email).where(inArray(email.emailId, emailIds)).run();
 	},
@@ -1507,6 +1822,7 @@ const emailService = {
 		}
 
 		await attService.removeByUserIds(c, userIds);
+		await labelService.removeByUserIds(c, userIds);
 		await orm(c).delete(email).where(inArray(email.userId, userIds)).run();
 	},
 
@@ -1659,7 +1975,7 @@ const emailService = {
 	},
 
 	async restoreByUserId(c, userId) {
-		await orm(c).update(email).set({ isDel: isDel.NORMAL }).where(eq(email.userId, userId)).run();
+		await orm(c).update(email).set({ isDel: isDel.NORMAL, deleteTime: '' }).where(eq(email.userId, userId)).run();
 	},
 
 	async completeReceive(c, status, emailId) {
@@ -1784,7 +2100,7 @@ const emailService = {
 	},
 
 	async physicsDeleteByAccountId(c, accountId) {
-		const rows = await orm(c).select({ rawKey: email.rawKey }).from(email)
+		const rows = await orm(c).select({ emailId: email.emailId, rawKey: email.rawKey }).from(email)
 			.where(eq(email.accountId, accountId))
 			.all();
 		const keys = rows.map(row => row.rawKey).filter(Boolean);
@@ -1797,6 +2113,7 @@ const emailService = {
 		}
 
 		await attService.removeByAccountId(c, accountId);
+		await labelService.removeByEmailIds(c, rows.map(row => row.emailId));
 		await orm(c).delete(email).where(eq(email.accountId, accountId)).run();
 	},
 
@@ -1913,9 +2230,18 @@ const emailService = {
 		}
 	},
 
+	// 已读/未读切换：默认标已读，unread=0 表示标为未读；支持 threadKeys 整条会话。
 	async read(c, params, userId) {
-		const { emailIds } = params;
-		await orm(c).update(email).set({ unread: emailConst.unread.READ }).where(and(eq(email.userId, userId), inArray(email.emailId, emailIds)));
+		const emailIds = await emailScope.resolveEmailIds(c, userId, params);
+		if (emailIds.length === 0) {
+			return 0;
+		}
+
+		await orm(c).update(email).set({
+			unread: Number(params.unread) === 0 ? emailConst.unread.UNREAD : emailConst.unread.READ
+		}).where(and(eq(email.userId, userId), inArray(email.emailId, emailIds))).run();
+
+		return emailIds.length;
 	}
 };
 

@@ -345,6 +345,53 @@ const attService = {
 		return orm(c).select().from(att).where(inArray(att.key, keys)).orderBy(desc(att.attId)).groupBy(att.key).all();
 	},
 
+	// 附件预览：校验归属后返回原对象，供 PDF / 文本在线预览。
+	async previewInfo(c, params, userId) {
+		const attId = Number(params.attId);
+		if (!Number.isInteger(attId) || attId <= 0) {
+			throw new BizError(t('notExistData'));
+		}
+
+		const row = await orm(c).select().from(att).where(
+			and(
+				eq(att.attId, attId),
+				eq(att.userId, userId)
+			)
+		).get();
+
+		if (!row?.key) {
+			throw new BizError(t('notExistData'));
+		}
+
+		const obj = await r2Service.getObj(c, row.key);
+		if (!obj) {
+			throw new BizError(t('notExistData'));
+		}
+
+		return { row, obj };
+	},
+
+	// 只允许浏览器安全内联渲染的类型；其它类型一律按下载返回，避免 HTML/SVG 在本站执行。
+	previewMime(row) {
+		const mime = String(row?.mimeType || '').toLowerCase();
+		if (mime === 'application/pdf') {
+			return 'application/pdf';
+		}
+		if (['text/plain', 'text/csv', 'text/markdown', 'application/json', 'text/json'].includes(mime)) {
+			return mime.startsWith('text/') ? `${mime}; charset=utf-8` : mime;
+		}
+
+		const ext = String(row?.filename || '').split('.').pop().toLowerCase();
+		if (ext === 'pdf') {
+			return 'application/pdf';
+		}
+		if (['txt', 'log', 'md', 'csv', 'json', 'yml', 'yaml', 'ini', 'conf', 'xml'].includes(ext)) {
+			return 'text/plain; charset=utf-8';
+		}
+
+		return '';
+	},
+
 	// attachments/、/attachments/、../attachments/ 都收成存储 key。
 	fromAttSrc(src) {
 		if (!src) {

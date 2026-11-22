@@ -30,6 +30,7 @@ const dbInit = {
 		await this.v4_0DB(c);
 		await this.v4_1DB(c);
 		await this.v4_2DB(c);
+		await this.v4_3DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
@@ -50,6 +51,55 @@ const dbInit = {
 			await c.env.db.batch([
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN login_verify INTEGER NOT NULL DEFAULT 1`),
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN login_verify_count INTEGER NOT NULL DEFAULT 1`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 4.3：归档 / 标签 / 文件夹 / 签名 / 回收站保留时间
+	async v4_3DB(c) {
+		for (const sql of [
+			`ALTER TABLE email ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE email ADD COLUMN delete_time TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE user ADD COLUMN signature TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE account ADD COLUMN signature TEXT NOT NULL DEFAULT ''`
+		]) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (e) {
+				console.warn(`sql skip:${e.message}`);
+			}
+		}
+
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS label (
+						label_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+						user_id INTEGER NOT NULL DEFAULT 0,
+						name TEXT NOT NULL DEFAULT '',
+						type INTEGER NOT NULL DEFAULT 0,
+						color TEXT NOT NULL DEFAULT '',
+						sort INTEGER NOT NULL DEFAULT 0,
+						create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS email_label (
+						id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+						user_id INTEGER NOT NULL DEFAULT 0,
+						email_id INTEGER NOT NULL DEFAULT 0,
+						label_id INTEGER NOT NULL DEFAULT 0,
+						create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_email_label_unique ON email_label(email_id, label_id)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_label_user ON email_label(user_id, label_id, email_id)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_label_user ON label(user_id, type, sort)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_archived ON email(user_id, is_del, archived, email_id)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_delete_time ON email(is_del, delete_time)`)
 			]);
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);

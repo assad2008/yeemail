@@ -8,6 +8,7 @@ import '../api/setting-api';
 import '../api/account-api';
 import '../api/star-api';
 import '../api/contact-api';
+import '../api/label-api';
 import '../api/draft-api';
 import '../api/rule-api';
 import '../api/outbox-api';

@@ -22,7 +22,7 @@ const routes = [
                 }
             },
             {
-                path: '/:mailbox(inbox|starred|sent|all-mail|deleted)/messages',
+                path: '/:mailbox(inbox|starred|sent|all-mail|deleted|archive|label)/messages',
                 name: 'content',
                 component: () => import('@/views/content/index.vue'),
                 meta: {
@@ -58,6 +58,26 @@ const routes = [
                 meta: {
                     title: 'trash',
                     name: 'trash',
+                    menu: true
+                }
+            },
+            {
+                path: '/archive',
+                name: 'archive',
+                component: () => import('@/views/mailbox/index.vue'),
+                meta: {
+                    title: 'archive',
+                    name: 'archive',
+                    menu: true
+                }
+            },
+            {
+                path: '/label/:labelId',
+                name: 'label',
+                component: () => import('@/views/mailbox/index.vue'),
+                meta: {
+                    title: 'label',
+                    name: 'label',
                     menu: true
                 }
             },

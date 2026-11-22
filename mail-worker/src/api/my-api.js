@@ -13,6 +13,11 @@ app.put('/my/resetPassword', async (c) => {
 	return c.json(result.ok());
 });
 
+app.put('/my/setSignature', async (c) => {
+	const signature = await userService.setSignature(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(signature));
+});
+
 app.delete('/my/delete', async (c) => {
 	await userService.delete(c, userContext.getUserId(c));
 	return c.json(result.ok());

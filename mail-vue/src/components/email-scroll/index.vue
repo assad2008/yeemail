@@ -17,6 +17,8 @@
           </button>
         </el-tooltip>
 
+        <slot name="actions"></slot>
+
         <slot name="first"></slot>
 
         <template v-if="selectedCount > 0">
@@ -27,9 +29,34 @@
               <Icon icon="mdi:restore" width="18" height="18" />
             </button>
           </el-tooltip>
+          <el-tooltip v-if="canArchive" :content="$t('archive')" placement="bottom" :show-after="400">
+            <button type="button" class="action-btn" @click="handleArchive(1)" :aria-label="$t('archive')">
+              <Icon icon="mdi:archive-arrow-down-outline" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <el-tooltip v-if="canArchive && props.archivedMode" :content="$t('unarchive')" placement="bottom" :show-after="400">
+            <button type="button" class="action-btn" @click="handleArchive(0)" :aria-label="$t('unarchive')">
+              <Icon icon="mdi:archive-arrow-up-outline" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <el-tooltip v-if="canLabel" :content="$t('labels')" placement="bottom" :show-after="400">
+            <button type="button" class="action-btn" @click="openLabelDialog('label')" :aria-label="$t('labels')">
+              <Icon icon="mdi:label-multiple-outline" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <el-tooltip v-if="canLabel" :content="$t('folders')" placement="bottom" :show-after="400">
+            <button type="button" class="action-btn" @click="openLabelDialog('folder')" :aria-label="$t('folders')">
+              <Icon icon="mdi:folder-move-outline" width="18" height="18" />
+            </button>
+          </el-tooltip>
           <el-tooltip v-if="!isTrash && showUnread && hasPerm('email:delete')" :content="$t('markAsRead')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn" @click="handleRead" :aria-label="$t('markAsRead')">
+            <button type="button" class="action-btn" @click="handleRead(1)" :aria-label="$t('markAsRead')">
               <Icon icon="fluent:mail-read-20-regular" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <el-tooltip v-if="!isTrash && showUnread && hasPerm('email:delete')" :content="$t('markAsUnread')" placement="bottom" :show-after="400">
+            <button type="button" class="action-btn" @click="handleRead(0)" :aria-label="$t('markAsUnread')">
+              <Icon icon="fluent:mail-unread-20-regular" width="18" height="18" />
             </button>
           </el-tooltip>
           <el-tooltip v-if="hasPerm('email:delete')" :content="isTrash ? $t('deletePermanently') : $t('delete')" placement="bottom" :show-after="400">
@@ -74,7 +101,8 @@
               props.type,
               {
                 'right-checked': item.rightChecked,
-                'is-unread': item.unread === EmailUnreadEnum.UNREAD && showUnread
+                'is-unread': item.unread === EmailUnreadEnum.UNREAD && showUnread,
+                'has-labels': showLabels
               }
             ]"
             :data-checked="item.checked"
@@ -121,6 +149,9 @@
                     <span class="unread" v-if="isMobile && (item.unread === EmailUnreadEnum.UNREAD && showUnread)" />
                     <slot name="name" :email="item"><span v-html="item.nameHtml"></span></slot>
                   </span>
+                  <span class="thread-count" v-if="item.threadCount > 1" :title="$t('threadMessages', { count: item.threadCount })">
+                    {{ item.threadCount }}
+                  </span>
                   <span class="mobile-star-badge">
                     <Icon v-if="item.isStar" icon="fluent-color:star-16" width="16" height="16"/>
                   </span>
@@ -144,6 +175,17 @@
                   <span class="email-content" v-html="item.listHtml"></span>
                 </div>
 
+                <div class="row-labels" v-if="showLabels && (item.folder || item.labels?.length)">
+                  <span class="folder-chip" v-if="item.folder">
+                    <Icon icon="mdi:folder-outline" width="11" height="11" />
+                    {{ item.folder.name }}
+                  </span>
+                  <span class="label-chip" v-for="label in (item.labels || []).slice(0, 3)" :key="label.labelId">
+                    <span class="chip-dot" :style="{ background: label.color || 'var(--el-color-primary)' }"></span>{{ label.name }}
+                  </span>
+                  <span class="label-more" v-if="(item.labels || []).length > 3">+{{ item.labels.length - 3 }}</span>
+                </div>
+
                 <div class="user-info" v-if="showUserInfo">
                   <div class="user">
                     <Icon icon="mynaui:user" width="15" height="15"/>
@@ -158,6 +200,7 @@
             </div>
 
             <div class="email-right" :style="showUserInfo ? 'align-self: start; padding-top: 2px;' : ''">
+              <span class="thread-unread" v-if="item.threadCount > 1 && item.threadUnread > 0">{{ item.threadUnread }}</span>
               <span class="email-time">{{ item.formatCreateTime }}</span>
               <div
                 v-if="props.type !== 'draft' && selectedCount === 0 && ((showUnread && item.unread === EmailUnreadEnum.UNREAD) || canQuickDelete)"
@@ -180,7 +223,7 @@
                   placement="top"
                   :show-after="350"
                 >
-                  <button type="button" class="quick-btn" @click="emailRead(item.emailId)" :aria-label="$t('markAsRead')">
+                  <button type="button" class="quick-btn" @click="emailRead(item)" :aria-label="$t('markAsRead')">
                     <Icon icon="fluent:mail-read-20-regular" width="17" height="17" />
                   </button>
                 </el-tooltip>
@@ -190,7 +233,7 @@
                   placement="top"
                   :show-after="350"
                 >
-                  <button type="button" class="quick-btn quick-btn-danger" @click="rightDelete(item.emailId)" :aria-label="isTrash ? $t('deletePermanently') : $t('delete')">
+                  <button type="button" class="quick-btn quick-btn-danger" @click="rightDelete(item)" :aria-label="isTrash ? $t('deletePermanently') : $t('delete')">
                     <Icon :icon="isTrash ? 'mdi:delete-forever-outline' : 'uiw:delete'" width="14" height="14" />
                   </button>
                 </el-tooltip>
@@ -258,11 +301,43 @@
               </div>
             </template>
           </el-dropdown-item>
-          <el-dropdown-item v-if="['email'].includes(props.type)" @click="emailRead(rightClickEmail.emailId)">
+          <el-dropdown-item v-if="['email'].includes(props.type)" @click="emailRead(rightClickEmail, 1)">
             <template #default>
               <div class="right-dropdown-item">
                 <Icon icon="fluent:mail-read-20-regular" width="18" height="18" />
                 <span>{{ t('markAsRead') }}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="showUnread && rightClickEmail.unread === EmailUnreadEnum.READ" @click="emailRead(rightClickEmail, 0)">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="fluent:mail-unread-20-regular" width="18" height="18" />
+                <span>{{ t('markAsUnread') }}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="canArchive" @click="archiveRows([rightClickEmail])">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon :icon="props.archivedMode ? 'mdi:archive-arrow-up-outline' : 'mdi:archive-arrow-down-outline'" width="18" height="18" />
+                <span>{{ props.archivedMode ? t('unarchive') : t('archive') }}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="canLabel" @click="openLabelDialog('label', [rightClickEmail])">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="mdi:label-multiple-outline" width="18" height="18" />
+                <span>{{ t('labels') }}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="canLabel" @click="openLabelDialog('folder', [rightClickEmail])">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="mdi:folder-move-outline" width="18" height="18" />
+                <span>{{ t('moveToFolder') }}</span>
               </div>
             </template>
           </el-dropdown-item>
@@ -322,7 +397,7 @@
               </div>
             </template>
           </el-dropdown-item>
-          <el-dropdown-item @click="rightDelete(rightClickEmail.emailId)">
+          <el-dropdown-item @click="rightDelete(rightClickEmail)">
             <template #default>
               <div class="right-dropdown-item danger-item">
                 <Icon :icon="isTrash ? 'mdi:delete-forever-outline' : 'uiw:delete'" width="15" height="16" />
@@ -333,20 +408,30 @@
         </el-dropdown-menu>
       </template>
     </el-dropdown>
+
+    <mailLabelDialog
+      v-model="labelDialogShow"
+      :mode="labelDialogMode"
+      :target="labelTarget"
+      @done="onLabelDone"
+    />
   </div>
 </template>
 
 <script setup>
 import { Icon } from "@iconify/vue";
 import skeletonBlock from "@/components/email-scroll/skeleton/index.vue"
+import mailLabelDialog from "@/components/mail-label-dialog/index.vue"
 import { computed, onActivated, reactive, ref, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { useEmailStore } from "@/store/email.js";
 import { useUiStore } from "@/store/ui.js";
 import { useSettingStore } from "@/store/setting.js";
+import { useLabelStore } from "@/store/label.js";
 import { hasPerm } from "@/perm/perm.js";
 import { sleep } from "@/utils/time-utils.js"
 import { fromNow } from "@/utils/day.js";
 import { useI18n } from "vue-i18n";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { EmailUnreadEnum } from "@/enums/email-enum.js";
 import { UseVirtualList } from '@vueuse/components'
 import { useScroll } from '@vueuse/core'
@@ -355,11 +440,27 @@ const props = defineProps({
   getEmailList: Function,
   emailDelete: Function,
   emailRead: Function,
+  emailArchive: Function,
   starAdd: Function,
   starCancel: Function,
   cancelSuccess: Function,
   starSuccess: Function,
   restore: Function,
+  // 会话视图：行按 threadKey 聚合，批量操作也按 threadKey 提交
+  thread: {
+    type: Boolean,
+    default: false
+  },
+  // 当前列表是否已归档（决定归档/取消归档按钮）
+  archivedMode: {
+    type: Boolean,
+    default: false
+  },
+  // 列表行是否展示标签/文件夹
+  showLabels: {
+    type: Boolean,
+    default: false
+  },
   actionLeft: {
     type: String,
     default: '0'
@@ -416,6 +517,7 @@ const { t } = useI18n()
 const settingStore = useSettingStore()
 const uiStore = useUiStore();
 const emailStore = useEmailStore();
+const labelStore = useLabelStore();
 const loading = ref(false);
 const followLoading = ref(false);
 const noLoading = ref(false);
@@ -445,6 +547,12 @@ const selectedCount = computed(() => emailList.filter(item => item.checked).leng
 const isSelectMax = computed(() => checkedEmailCount.value >= MAX_SELECT_COUNT);
 const isTrash = computed(() => props.type === 'trash');
 const canQuickDelete = computed(() => props.type === 'all-email' || hasPerm('email:delete'));
+const canArchive = computed(() => typeof props.emailArchive === 'function' && ['email', 'star', 'archive', 'label'].includes(props.type));
+const canLabel = computed(() => ['email', 'star', 'archive', 'label'].includes(props.type));
+const labelDialogShow = ref(false)
+const labelDialogMode = ref('label')
+const labelTarget = ref({ emailIds: [], threadKeys: [] })
+let labelDialogRows = []
 let timer = null
 
 const position = ref(
@@ -523,9 +631,11 @@ const list = computed(() => {
 const itemHeight = computed(() => {
   if (props.type === 'all-email') {
     return isMobile.value ? 132 : 70;
-  } else {
-    return isMobile.value ? 84 : 52;
   }
+  if (props.showLabels) {
+    return isMobile.value ? 96 : 64;
+  }
+  return isMobile.value ? 84 : 52;
 })
 
 watch(emailList, () => {
@@ -706,36 +816,137 @@ function changeAccountShow() {
   uiStore.accountShow = !uiStore.accountShow;
 }
 
-const handleRead = () => {
-  const emailIds = getSelectedMailsIds();
-  props.emailRead(emailIds);
-  localRead(emailIds);
+const handleRead = (unread = 1) => {
+  const rows = emailList.filter(item => item.checked)
+  if (!rows.length) return
+  props.emailRead(buildPayload(rows), unread);
+  localRead(rows, unread);
+  emailStore.refreshUnread()
 }
 
-function emailRead(emailId) {
-  props.emailRead([emailId])
-  localRead([emailId]);
+function emailRead(row, unread = 1) {
+  const rows = Array.isArray(row) ? row : [row]
+  props.emailRead(buildPayload(rows), unread)
+  localRead(rows, unread);
+  if (unread === 0) {
+    ElMessage({ message: t('markAsUnreadSuccess'), type: 'success', plain: true })
+  }
+  emailStore.refreshUnread()
 }
 
-function localRead(emailIds) {
-  emailIds.forEach(emailId => {
-    const index = emailList.findIndex(email => email.emailId === emailId);
-    if (index > -1) {
-      emailList[index].unread = EmailUnreadEnum.READ;
-      emailList[index].checked = false;
+// 会话模式下列表行只带 threadKey，批量操作按 threadKey 展开到整条会话。
+function buildPayload(rows) {
+  const list = rows || []
+  if (props.thread) {
+    return { threadKeys: list.map(item => item.threadKey).filter(Boolean) }
+  }
+  return list.map(item => item.emailId)
+}
+
+function localRead(rows, unread = 1) {
+  const ids = new Set(rows.map(item => item.emailId))
+  emailList.forEach(email => {
+    if (!ids.has(email.emailId)) return
+    email.unread = unread === 0 ? EmailUnreadEnum.UNREAD : EmailUnreadEnum.READ
+    if (unread !== 0) {
+      email.checked = false
     }
   })
 }
 
-function rightDelete(emailId) {
+function archiveRows(rows) {
+  if (!props.emailArchive || !rows?.length) return
+  const archived = props.archivedMode ? 0 : 1
+  props.emailArchive(buildPayload(rows), archived).then(() => {
+    rows.forEach(row => deleteEmail([row.emailId]))
+    emailStore.refreshUnread()
+    ElMessage({
+      message: archived ? t('archiveSuccess') : t('unarchiveSuccess'),
+      type: 'success',
+      plain: true
+    })
+    if (emailList.length < queryParam.size && !noLoading.value) {
+      getEmailList()
+    }
+  }).catch(e => console.error(e))
+}
+
+function handleArchive(archived) {
+  if (!props.emailArchive) return
+  const rows = emailList.filter(item => item.checked)
+  if (!rows.length) return
+  props.emailArchive(buildPayload(rows), archived).then(() => {
+    rows.forEach(row => deleteEmail([row.emailId]))
+    emailStore.refreshUnread()
+    ElMessage({
+      message: archived ? t('archiveSuccess') : t('unarchiveSuccess'),
+      type: 'success',
+      plain: true
+    })
+    if (emailList.length < queryParam.size && !noLoading.value) {
+      getEmailList()
+    }
+  }).catch(e => console.error(e))
+}
+
+function openLabelDialog(mode, rows) {
+  labelDialogRows = rows || emailList.filter(item => item.checked)
+  if (!labelDialogRows.length) return
+  labelDialogMode.value = mode
+  labelTarget.value = buildPayload(labelDialogRows)
+  labelDialogShow.value = true
+}
+
+function onLabelDone(result) {
+  // 先把行上的标签/文件夹同步到本地，避免整页刷新丢滚动位置。
+  const rows = labelDialogRows
+  if (result?.mode === 'label') {
+    const changed = labelStore.tags.filter(item => result.labelIds?.includes(item.labelId))
+    rows.forEach(row => {
+      const current = Array.isArray(row.labels) ? row.labels : []
+      if (result.action === 'remove') {
+        row.labels = current.filter(item => !result.labelIds?.includes(item.labelId))
+      } else {
+        const merged = [...current]
+        changed.forEach(item => {
+          if (!merged.some(label => label.labelId === item.labelId)) {
+            merged.push({ labelId: item.labelId, name: item.name, color: item.color, type: item.type })
+          }
+        })
+        row.labels = merged
+      }
+    })
+  } else if (result?.mode === 'folder') {
+    const folder = labelStore.folders.find(item => item.labelId === result.labelId) || null
+    rows.forEach(row => {
+      row.folder = folder ? { labelId: folder.labelId, name: folder.name, color: folder.color, type: folder.type } : null
+    })
+  }
+
+  labelDialogRows = []
+
+  // 标签/文件夹列表里，标签被移除后这封邮件就不该再出现在当前列表。
+  if (props.type === 'label') {
+    refreshList()
+  }
+}
+
+function rightDelete(row) {
   const permanent = isTrash.value;
-  const remove = () => props.emailDelete([emailId]).then(() => {
+  const emailId = typeof row === 'number' ? row : row.emailId
+  const payload = typeof row === 'number' ? [row] : buildPayload([row])
+  const remove = () => props.emailDelete(payload).then(() => {
     ElMessage({
       message: permanent ? t('deletePermanentlySuccessMsg') : t('delSuccessMsg'),
       type: 'success',
       plain: true
     })
-    emailStore.deleteIds = [emailId];
+    if (props.thread) {
+      deleteEmail([emailId])
+    } else {
+      emailStore.deleteIds = [emailId];
+    }
+    emailStore.refreshUnread()
   })
 
   if (props.type === 'all-email' || permanent) {
@@ -767,6 +978,7 @@ function restoreEmails(emailIds) {
       plain: true
     })
     deleteEmail(emailIds)
+    emailStore.refreshUnread()
     // 还原后让收件箱/已发送尽快看到这封邮件。
     emailStore.emailScroll?.refreshList?.()
     emailStore.sendScroll?.refreshList?.()
@@ -814,14 +1026,21 @@ function handleDelete() {
     cancelButtonText: t('cancel'),
     type: 'warning'
   }).then(() => {
-    const emailIds = getSelectedMailsIds();
-    props.emailDelete(emailIds).then(() => {
+    const rows = emailList.filter(item => item.checked)
+    const emailIds = rows.map(item => item.emailId)
+    const payload = props.thread ? buildPayload(rows) : emailIds
+    props.emailDelete(payload).then(() => {
       ElMessage({
         message: permanent ? t('deletePermanentlySuccessMsg') : t('delSuccessMsg'),
         type: 'success',
         plain: true
       })
-      emailStore.deleteIds = emailIds;
+      if (props.thread) {
+        deleteEmail(emailIds)
+      } else {
+        emailStore.deleteIds = emailIds;
+      }
+      emailStore.refreshUnread()
     })
   })
 }
@@ -1147,6 +1366,11 @@ function renderHighlight(value) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+
+  &.is-active {
+    background: var(--base-fill);
+    color: var(--el-color-primary);
+  }
   color: var(--regular-text-color);
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
@@ -1243,6 +1467,15 @@ function renderHighlight(value) {
 
   @media (pointer: coarse) {
     user-select: none;
+  }
+
+  &.has-labels {
+    height: 64px;
+
+    @media (max-width: 1366px) {
+      height: 96px;
+      padding: 10px 0;
+    }
   }
 
   &.all-email {
@@ -1383,6 +1616,21 @@ function renderHighlight(value) {
           }
         }
 
+        .thread-count {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 17px;
+          height: 16px;
+          padding: 0 4px;
+          border-radius: 8px;
+          background: var(--base-fill);
+          color: var(--secondary-text-color);
+          font-size: 11px;
+          font-weight: 600;
+          flex-shrink: 0;
+        }
+
         .name-skeleton {
           width: 140px;
           height: 14px;
@@ -1407,6 +1655,53 @@ function renderHighlight(value) {
 
     .email-body-col {
       min-width: 0;
+    }
+
+    .row-labels {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+      overflow: hidden;
+      white-space: nowrap;
+
+      @media (max-width: 1366px) {
+        margin-top: 2px;
+      }
+
+      .folder-chip,
+      .label-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 120px;
+        padding: 1px 6px;
+        border-radius: 5px;
+        font-size: 11px;
+        line-height: 15px;
+        color: var(--secondary-text-color);
+        background: var(--base-fill);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex-shrink: 0;
+      }
+
+      .folder-chip {
+        color: var(--el-color-warning);
+      }
+
+      .chip-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      .label-more {
+        font-size: 11px;
+        color: var(--secondary-text-color);
+        flex-shrink: 0;
+      }
     }
 
     .email-text-skeleton {
@@ -1546,6 +1841,21 @@ function renderHighlight(value) {
     justify-content: flex-end;
     min-width: 78px;
     font-variant-numeric: tabular-nums;
+
+    .thread-unread {
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 8px;
+      background: var(--el-color-primary);
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-right: 6px;
+    }
 
     @media (max-width: 1366px) {
       display: none;

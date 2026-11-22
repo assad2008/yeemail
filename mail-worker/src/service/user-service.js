@@ -20,6 +20,7 @@ import {oauth} from "../entity/oauth";
 import oauthService from "./oauth-service";
 import settingService from './setting-service';
 import starService from './star-service';
+import signatureUtils from '../utils/signature-utils';
 import userContext from '../security/user-context';
 
 const userService = {
@@ -44,6 +45,7 @@ const userService = {
 		user.email = userRow.email;
 		user.account = account;
 		user.name = account.name;
+		user.signature = userRow.signature || '';
 		user.permKeys = permKeys;
 		user.role = roleRow;
 		user.type = userRow.type;
@@ -79,6 +81,13 @@ const userService = {
 		}
 		authInfo.tokens = sessionToken ? [sessionToken] : [];
 		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
+	},
+
+	// 全局签名：按账号留空时回退到这里。
+	async setSignature(c, params, userId) {
+		const signature = signatureUtils.sanitize(params.signature);
+		await orm(c).update(user).set({ signature }).where(eq(user.userId, userId)).run();
+		return signature;
 	},
 
 	selectByEmail(c, email) {

@@ -2,17 +2,33 @@
   <emailScroll ref="scroll"
                :cancel-success="cancelStar"
                :star-success="addStar"
-               :getEmailList="getEmailList"
-               :emailDelete="emailDelete"
                :star-add="starAdd"
                :star-cancel="starCancel"
+               :getEmailList="getEmailList"
+               :emailDelete="emailDelete"
                :email-read="emailRead"
+               :email-archive="archiveMail"
+               :thread="emailStore.threadMode"
+               :show-labels="true"
                :show-unread="true"
                :highlight-text="emailStore.searchParams.text"
                actionLeft="4px"
                @jump="jumpContent"
                @refresh-success="onRefreshSuccess"
   >
+    <template #actions>
+      <el-tooltip :content="$t('conversationView')" placement="bottom" :show-after="400">
+        <button
+          type="button"
+          class="action-btn"
+          :class="{ 'is-active': emailStore.threadMode }"
+          :aria-label="$t('conversationView')"
+          @click="toggleThreadMode"
+        >
+          <Icon icon="mdi:message-text-outline" width="17" height="17" />
+        </button>
+      </el-tooltip>
+    </template>
   </emailScroll>
 </template>
 
@@ -21,15 +37,13 @@ import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
 import {useSettingStore} from "@/store/setting.js";
 import emailScroll from "@/components/email-scroll/index.vue"
-import {emailList, emailDelete, emailLatest, emailRead} from "@/request/email.js";
+import {emailList, emailDelete, emailLatest, emailRead, emailArchive} from "@/request/email.js";
 import {starAdd, starCancel} from "@/request/star.js";
+import {Icon} from "@iconify/vue";
 import {defineOptions, onBeforeUnmount, onMounted, ref, watch} from "vue";
 import {sleep} from "@/utils/time-utils.js";
 import router from "@/router/index.js";
-import {
-  inboxWs,
-  isAutoRefreshEnabled,
-} from "@/websocket/client.js";
+import {onInboxMessage, inboxWs} from "@/websocket/client.js";
 
 defineOptions({
   name: 'email'
@@ -41,15 +55,13 @@ const settingStore = useSettingStore();
 const scroll = ref({})
 const existIds = new Set();
 let pullTimer = null
+let unsubscribe = null
 
 onMounted(() => {
   emailStore.emailScroll = scroll;
-  // 收件箱实时：推送或重连后再拉 emailLatest，不按间隔轮询
-  inboxWs.start({
-    isEnabled: () => isAutoRefreshEnabled(settingStore.settings.autoRefresh),
-    onMessage: onWsMessage,
-    onReconnect: () => schedulePullLatest(),
-  });
+  // 连接由布局层统一建立，这里只订阅推送后的列表刷新。
+  unsubscribe = onInboxMessage(onWsMessage)
+  emailStore.refreshUnread(0)
 })
 
 onBeforeUnmount(() => {
@@ -57,7 +69,7 @@ onBeforeUnmount(() => {
     window.clearTimeout(pullTimer)
     pullTimer = null
   }
-  inboxWs.stop()
+  unsubscribe?.()
 })
 
 watch(() => accountStore.currentAccountId, () => {
@@ -72,9 +84,13 @@ watch(
   {deep: true}
 )
 
-watch(() => settingStore.settings.autoRefresh, () => {
-  inboxWs.sync()
+watch(() => emailStore.threadMode, () => {
+  scroll.value.refreshList()
 })
+
+function toggleThreadMode() {
+  emailStore.setThreadMode(!emailStore.threadMode)
+}
 
 function onRefreshSuccess() {
   inboxWs.retryNow()
@@ -86,6 +102,7 @@ function jumpContent(email) {
   emailStore.contentData.showUnread = true
   emailStore.contentData.showStar = true
   emailStore.contentData.showReply = true
+  emailStore.contentData.mailbox = 'inbox'
   router.push({name: 'content', params: {mailbox: 'inbox'}})
 }
 
@@ -95,7 +112,21 @@ function onWsMessage(event) {
   if (!allReceive && event?.accountId != null && Number(event.accountId) !== Number(accountStore.currentAccountId)) {
     return
   }
+  if (emailStore.threadMode) {
+    scheduleRefresh()
+    return
+  }
   schedulePullLatest()
+}
+
+function scheduleRefresh() {
+  if (pullTimer) {
+    window.clearTimeout(pullTimer)
+  }
+  pullTimer = window.setTimeout(() => {
+    pullTimer = null
+    scroll.value.refreshList?.()
+  }, 300)
 }
 
 // 短时间多条推送合并成一次补拉。
@@ -112,7 +143,8 @@ function schedulePullLatest() {
 // 按当前列表最新 id 拉取之后的新邮件并插入。
 async function pullLatest() {
   const searchParams = emailStore.searchParams
-  if (searchParams.text || searchParams.startDate || searchParams.endDate) {
+  if (searchParams.text || searchParams.startDate || searchParams.endDate
+      || searchParams.unreadOnly || searchParams.starredOnly || searchParams.hasAtt || searchParams.domain) {
     return
   }
 
@@ -175,12 +207,24 @@ function getEmailList(emailId, size) {
   const accountId =  accountStore.currentAccountId;
   const allReceive = accountStore.currentAccount.allReceive;
   return emailStore.fetchList(full =>
-    emailList(accountId, allReceive, emailId, 0, size, 0, full, emailStore.searchParams)
+    emailList(accountId, allReceive, emailId, 0, size, 0, full, {
+      ...emailStore.searchParams,
+      archived: 0,
+      thread: emailStore.threadMode ? 1 : 0
+    })
   ).then(data => {
     data.latestEmail.reqAccountId = accountId;
     data.latestEmail.allReceive = allReceive;
     return data;
   })
+}
+
+function readMail(payload, unread) {
+  return emailRead(payload, unread)
+}
+
+function archiveMail(payload, archived) {  const data = Array.isArray(payload) ? {emailIds: payload} : {...payload}
+  return emailArchive({...data, archived})
 }
 
 </script>

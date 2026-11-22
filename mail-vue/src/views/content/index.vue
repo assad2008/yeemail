@@ -18,6 +18,18 @@
           </button>
         </el-tooltip>
 
+        <el-tooltip v-if="!isDeletedMailbox && email.unread === EmailUnreadEnum.READ" :content="$t('markAsUnread')" placement="bottom" :show-after="400">
+          <button type="button" class="bar-icon-btn" @click="markUnread" :aria-label="$t('markAsUnread')">
+            <Icon icon="fluent:mail-unread-20-regular" width="18" height="18"/>
+          </button>
+        </el-tooltip>
+
+        <el-tooltip v-if="canArchiveMail" :content="email.archived ? $t('unarchive') : $t('archive')" placement="bottom" :show-after="400">
+          <button type="button" class="bar-icon-btn" @click="toggleArchive" :aria-label="email.archived ? $t('unarchive') : $t('archive')">
+            <Icon :icon="email.archived ? 'mdi:archive-arrow-up-outline' : 'mdi:archive-arrow-down-outline'" width="18" height="18"/>
+          </button>
+        </el-tooltip>
+
         <el-tooltip v-if="isDeletedMailbox && hasPerm('email:delete')" :content="$t('restore')" placement="bottom" :show-after="400">
           <button type="button" class="bar-icon-btn" @click="handleRestore" :aria-label="$t('restore')">
             <Icon icon="mdi:restore" width="18" height="18"/>
@@ -27,6 +39,12 @@
         <el-tooltip :content="$t('downloadRaw')" placement="bottom" :show-after="400">
           <button type="button" class="bar-icon-btn" @click="downloadRaw" :aria-label="$t('downloadRaw')">
             <Icon icon="system-uicons:push-down" width="17" height="17"/>
+          </button>
+        </el-tooltip>
+
+        <el-tooltip :content="$t('print')" placement="bottom" :show-after="400">
+          <button type="button" class="bar-icon-btn" @click="printEmail" :aria-label="$t('print')">
+            <Icon icon="mdi:printer-outline" width="17" height="17"/>
           </button>
         </el-tooltip>
 
@@ -55,7 +73,96 @@
           {{ email.subject || `(${$t('noSubject')})` }}
         </h1>
 
-        <div class="content">
+        <div class="content-labels" v-if="email.labels?.length || email.folder">
+          <span class="content-folder" v-if="email.folder">
+            <Icon icon="mdi:folder-outline" width="12" height="12" />
+            {{ email.folder.name }}
+          </span>
+          <span class="content-label" v-for="item in email.labels" :key="item.labelId">
+            <span class="label-dot" :style="{ background: item.color || 'var(--el-color-primary)' }"></span>
+            {{ item.name }}
+          </span>
+        </div>
+
+        <div class="thread-list" v-if="isThread">
+          <div
+            v-for="msg in threadMessages"
+            :key="msg.emailId"
+            class="thread-card"
+            :class="{ 'is-open': msg.expanded }"
+          >
+            <div class="thread-head" @click="toggleThreadMessage(msg)">
+              <div class="thread-avatar" :style="threadAvatarStyle(msg)">{{ threadInitial(msg) }}</div>
+              <div class="thread-meta">
+                <div class="thread-name">
+                  <span class="name">{{ msg.name || msg.sendEmail }}</span>
+                  <span class="addr" v-if="msg.sendEmail">&lt;{{ msg.sendEmail }}&gt;</span>
+                  <span class="unread-dot" v-if="msg.unread === EmailUnreadEnum.UNREAD"></span>
+                </div>
+                <div class="thread-summary" v-if="!msg.expanded">{{ msg.listText }}</div>
+                <div class="thread-summary" v-else>
+                  {{ $t('recipient') }}: {{ msg.detail ? formateReceive(msg.detail.recipient) : formateReceive(msg.recipient) }}
+                </div>
+              </div>
+              <div class="thread-time">{{ formatDetailDate(msg.createTime) }}</div>
+              <Icon
+                class="thread-arrow"
+                :icon="msg.expanded ? 'mdi:chevron-up' : 'mdi:chevron-down'"
+                width="18"
+                height="18"
+              />
+            </div>
+
+            <div class="thread-body" v-if="msg.expanded">
+              <div class="thread-loading" v-if="msg.loading">
+                <span class="thread-spinner"></span>
+              </div>
+              <template v-else>
+                <ShadowHtml
+                  class="shadow-html"
+                  :html="formatImage(msg.detail?.content || '')"
+                  v-if="msg.detail?.content"
+                />
+                <pre v-else class="email-text">{{ msg.detail?.text || msg.listText }}</pre>
+
+                <div class="att" v-if="msg.detail?.attList?.length > 0">
+                  <div class="att-title">
+                    <span class="att-heading">{{ $t('attachments') }}</span>
+                    <span class="att-count">{{ $t('attCount', { total: msg.detail.attList.length }) }}</span>
+                  </div>
+                  <div class="att-box">
+                    <div class="att-item" v-for="att in msg.detail.attList" :key="att.attId">
+                      <div class="att-icon" @click="openAttachment(att)">
+                        <Icon v-bind="getIconByName(att.filename)" />
+                      </div>
+                      <div class="att-meta" @click="openAttachment(att)">
+                        <div class="att-name" :title="att.filename">{{ att.filename }}</div>
+                        <div class="att-size">{{ formatBytes(att.size) }}</div>
+                      </div>
+                      <div class="opt-icon">
+                        <el-tooltip v-if="isImage(att.filename)" :content="$t('preview')" placement="top" :show-after="350">
+                          <button type="button" class="att-opt-btn" @click="showImage(att.key)">
+                            <Icon icon="hugeicons:view" width="18" height="18" />
+                          </button>
+                        </el-tooltip>
+                        <el-tooltip v-else-if="canPreviewAtt(att.filename)" :content="$t('preview')" placement="top" :show-after="350">
+                          <button type="button" class="att-opt-btn" @click="previewAttachment(att)" :aria-label="$t('preview')">
+                            <Icon icon="mdi:file-eye-outline" width="18" height="18" />
+                          </button>
+                        </el-tooltip>
+                        <a class="att-opt-btn" :href="cvtR2Url(att.key)" download>
+                          <Icon icon="system-uicons:push-down" width="18" height="18"/>
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <div class="content" v-else>
           <div class="email-info">
             <div class="sender-card">
               <div class="sender-avatar" :style="senderAvatarStyle">
@@ -117,10 +224,10 @@
             </div>
             <div class="att-box">
               <div class="att-item" v-for="att in email.attList" :key="att.attId">
-                <div class="att-icon" @click="showImage(att.key)">
+                <div class="att-icon" @click="openAttachment(att)">
                   <Icon v-bind="getIconByName(att.filename)" />
                 </div>
-                <div class="att-meta" @click="showImage(att.key)">
+                <div class="att-meta" @click="openAttachment(att)">
                   <div class="att-name" :title="att.filename">{{ att.filename }}</div>
                   <div class="att-size">{{ formatBytes(att.size) }}</div>
                 </div>
@@ -128,6 +235,11 @@
                   <el-tooltip v-if="isImage(att.filename)" :content="$t('preview')" placement="top" :show-after="350">
                     <button type="button" class="att-opt-btn" @click="showImage(att.key)">
                       <Icon icon="hugeicons:view" width="18" height="18" />
+                    </button>
+                  </el-tooltip>
+                  <el-tooltip v-else-if="canPreviewAtt(att.filename)" :content="$t('preview')" placement="top" :show-after="350">
+                    <button type="button" class="att-opt-btn" @click="previewAttachment(att)" :aria-label="$t('preview')">
+                      <Icon icon="mdi:file-eye-outline" width="18" height="18" />
                     </button>
                   </el-tooltip>
                   <a class="att-opt-btn" :href="cvtR2Url(att.key)" download>
@@ -147,15 +259,34 @@
       show-progress
       @close="showPreview = false"
     />
+
+    <el-dialog
+      v-model="attPreviewShow"
+      :title="attPreviewTitle"
+      width="80%"
+      top="6vh"
+      destroy-on-close
+      @closed="closeAttPreview"
+    >
+      <div class="att-preview" v-loading="attPreviewLoading">
+        <iframe
+          v-if="attPreviewMode === 'pdf' && attPreviewUrl"
+          :src="attPreviewUrl"
+          class="pdf-frame"
+          title="pdf preview"
+        ></iframe>
+        <pre v-else-if="attPreviewMode === 'text'" class="text-frame">{{ attPreviewText }}</pre>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import ShadowHtml from '@/components/shadow-html/index.vue'
 import { computed, reactive, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { emailDelete, emailRaw, emailRead, emailTrashDelete, emailTrashRestore } from "@/request/email.js";
+import { emailDelete, emailRaw, emailRead, emailTrashDelete, emailTrashRestore, emailThread, emailArchive, emailDetail, emailAttPreview } from "@/request/email.js";
 import { Icon } from "@iconify/vue";
 import { useEmailStore } from "@/store/email.js";
 import { useAccountStore } from "@/store/account.js";
@@ -170,6 +301,7 @@ import { useUiStore } from "@/store/ui.js";
 import { hasPerm } from "@/perm/perm.js";
 import { useI18n } from "vue-i18n";
 import { EmailUnreadEnum } from "@/enums/email-enum.js";
+import { sanitizeEmailHtml } from "@/utils/email-html.js";
 
 const { t } = useI18n()
 const uiStore = useUiStore();
@@ -177,12 +309,34 @@ const settingStore = useSettingStore();
 const accountStore = useAccountStore();
 const emailStore = useEmailStore();
 const router = useRouter()
+const route = useRoute()
 const sendNameRef = ref(null)
 const senderWrapped = ref(false)
 let senderResizeObserver = null
 
 const showPreview = ref(false)
 const srcList = reactive([])
+
+const attPreviewShow = ref(false)
+const attPreviewLoading = ref(false)
+const attPreviewMode = ref('text')
+const attPreviewUrl = ref('')
+const attPreviewText = ref('')
+const attPreviewTitle = ref('')
+const PREVIEW_MAX_BYTES = 2 * 1024 * 1024
+const TEXT_EXT = ['txt', 'log', 'md', 'csv', 'json', 'yml', 'yaml', 'ini', 'conf', 'xml']
+
+const threadMessages = ref([])
+const threadLoading = ref(false)
+const isThread = computed(() => threadMessages.value.length > 1)
+const currentMailbox = computed(() => String(route.params.mailbox || ''))
+const canArchiveMail = computed(() =>
+  !isDeletedMailbox.value && ['inbox', 'archive', 'label', 'starred'].includes(currentMailbox.value)
+)
+const activeMessage = computed(() => {
+  const open = threadMessages.value.find(item => item.expanded)
+  return open?.detail || email.value
+})
 
 const email = computed(() => emailStore.contentData.email || {
   emailId: 0,
@@ -331,6 +485,7 @@ function tryMarkRead() {
   emailRead([emailId]).finally(() => {
     readRequesting = false
   })
+  emailStore.refreshUnread()
 }
 
 watch(
@@ -348,6 +503,158 @@ watch(
   () => [email.value?.name, email.value?.sendEmail, sentViaEmail.value],
   () => nextTick(updateSenderWrap)
 )
+
+watch(
+  () => [email.value?.threadKey, email.value?.emailId],
+  () => {
+    void loadThread()
+  },
+  { immediate: true }
+)
+
+// 详情是异步补拉的：列表完整数据晚到时，把当前这封的正文补进会话卡片。
+watch(
+  () => [email.value?.content, email.value?.text],
+  () => {
+    const current = threadMessages.value.find(item => Number(item.emailId) === Number(email.value?.emailId))
+    if (current && !current.detail && (email.value?.content || email.value?.text)) {
+      current.detail = email.value
+    }
+  }
+)
+
+// 会话：拉取同 threadKey 的消息，默认展开当前这封。
+async function loadThread() {
+  threadMessages.value = []
+  const key = email.value?.threadKey
+  if (!key || isDeletedMailbox.value) {
+    return
+  }
+
+  threadLoading.value = true
+  try {
+    const list = await emailThread(key)
+    if (!Array.isArray(list) || list.length <= 1) {
+      return
+    }
+
+    const activeId = Number(email.value?.emailId) || 0
+    const activeDetail = emailStore.detailMap[activeId]
+      || (email.value?.content || email.value?.text ? email.value : null)
+
+    threadMessages.value = list.map(item => ({
+      ...item,
+      detail: Number(item.emailId) === activeId ? activeDetail : null,
+      expanded: Number(item.emailId) === activeId,
+      loading: false
+    }))
+
+    const hasOpen = threadMessages.value.some(item => item.expanded)
+    if (!hasOpen && threadMessages.value.length > 0) {
+      const last = threadMessages.value[threadMessages.value.length - 1]
+      last.expanded = true
+    }
+  } catch (e) {
+    console.error(e)
+  } finally {
+    threadLoading.value = false
+  }
+}
+
+async function toggleThreadMessage(message) {
+  if (message.expanded) {
+    message.expanded = false
+    return
+  }
+
+  threadMessages.value.forEach(item => {
+    if (item !== message) {
+      item.expanded = false
+    }
+  })
+  message.expanded = true
+  await ensureMessageDetail(message)
+  if (message.unread === EmailUnreadEnum.UNREAD) {
+    message.unread = EmailUnreadEnum.READ
+    emailRead([message.emailId]).catch(e => console.error(e))
+    emailStore.markListRead(message.emailId)
+    emailStore.refreshUnread()
+  }
+}
+
+async function ensureMessageDetail(message) {
+  if (message.detail || message.loading) {
+    return message.detail
+  }
+
+  message.loading = true
+  try {
+    const detail = await emailDetail(message.emailId)
+    if (detail?.content) {
+      detail.content = sanitizeEmailHtml(detail.content)
+    }
+    message.detail = detail
+    if (detail) {
+      emailStore.detailMap[detail.emailId] = detail
+    }
+    return detail
+  } catch (e) {
+    console.error(e)
+    return null
+  } finally {
+    message.loading = false
+  }
+}
+
+function threadInitial(message) {
+  const source = String(message?.name || message?.sendEmail || '?').trim()
+  return source[0]?.toUpperCase() || '?'
+}
+
+function threadAvatarStyle(message) {
+  const key = String(message?.sendEmail || message?.name || '')
+  let hash = 0
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0
+  }
+  const palette = avatarPalettes[hash % avatarPalettes.length]
+  return { background: palette.bg, color: palette.fg }
+}
+
+function markUnread() {
+  const current = email.value
+  if (!current?.emailId) return
+  emailRead([current.emailId], 0).then(() => {
+    current.unread = EmailUnreadEnum.UNREAD
+    if (emailStore.detailMap[current.emailId]) {
+      emailStore.detailMap[current.emailId].unread = EmailUnreadEnum.UNREAD
+    }
+    emailStore.markListUnread(current.emailId)
+    emailStore.refreshUnread()
+    ElMessage({ message: t('markAsUnreadSuccess'), type: 'success', plain: true })
+    router.back()
+  }).catch(e => console.error(e))
+}
+
+function toggleArchive() {
+  const current = email.value
+  if (!current?.emailId) return
+  const archived = current.archived ? 0 : 1
+  const payload = current.threadKey
+    ? { threadKeys: [current.threadKey] }
+    : { emailIds: [current.emailId] }
+
+  emailArchive({ ...payload, archived }).then(() => {
+    ElMessage({
+      message: archived ? t('archiveSuccess') : t('unarchiveSuccess'),
+      type: 'success',
+      plain: true
+    })
+    emailStore.emailScroll?.refreshList?.()
+    emailStore.refreshUnread()
+    router.back()
+  }).catch(e => console.error(e))
+}
 
 onMounted(() => {
   tryMarkRead()
@@ -374,11 +681,11 @@ function handleKeyDown(event) {
 }
 
 function openReply() {
-  uiStore.writerRef.openReply(email.value)
+  uiStore.writerRef.openReply(activeMessage.value)
 }
 
 function openForward() {
-  uiStore.writerRef.openForward(email.value)
+  uiStore.writerRef.openForward(activeMessage.value)
 }
 
 function toMessage(message) {
@@ -401,6 +708,144 @@ function showImage(key) {
 
 function isImage(filename) {
   return ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'jfif'].includes(getExtName(filename))
+}
+
+function isPdfAtt(filename) {
+  return Boolean(filename) && getExtName(filename) === 'pdf'
+}
+
+function canPreviewAtt(filename) {
+  if (!filename) return false
+  return isPdfAtt(filename) || TEXT_EXT.includes(getExtName(filename))
+}
+
+function openAttachment(att) {
+  if (isImage(att?.filename)) {
+    showImage(att.key)
+    return
+  }
+  if (canPreviewAtt(att?.filename)) {
+    void previewAttachment(att)
+  }
+}
+
+async function previewAttachment(att) {
+  if (!att?.attId) return
+  if (Number(att.size || 0) > PREVIEW_MAX_BYTES) {
+    ElMessage({ message: t('previewTooLarge'), type: 'warning', plain: true })
+    return
+  }
+
+  attPreviewTitle.value = att.filename || ''
+  attPreviewMode.value = isPdfAtt(att.filename) ? 'pdf' : 'text'
+  attPreviewText.value = ''
+  attPreviewUrl.value = ''
+  attPreviewShow.value = true
+  attPreviewLoading.value = true
+
+  try {
+    const blob = await emailAttPreview(att.attId)
+    const type = String(blob?.type || '')
+    if (type.includes('application/json')) {
+      const text = await blob.text()
+      throw new Error(JSON.parse(text)?.message || t('previewFail'))
+    }
+
+    if (attPreviewMode.value === 'pdf') {
+      attPreviewUrl.value = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
+    } else {
+      attPreviewText.value = await decodeTextBlob(blob)
+    }
+  } catch (e) {
+    console.error(e)
+    attPreviewShow.value = false
+    ElMessage({ message: e?.message || t('previewFail'), type: 'error', plain: true })
+  } finally {
+    attPreviewLoading.value = false
+  }
+}
+
+// 邮件里的文本附件常见 UTF-8 与 GB18030 两种编码，先严格按 UTF-8 解，失败再回退。
+async function decodeTextBlob(blob) {
+  const buffer = await blob.arrayBuffer()
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+  } catch (e) {
+    try {
+      return new TextDecoder('gb18030').decode(buffer)
+    } catch (e2) {
+      return new TextDecoder('utf-8').decode(buffer)
+    }
+  }
+}
+
+function closeAttPreview() {
+  if (attPreviewUrl.value) {
+    URL.revokeObjectURL(attPreviewUrl.value)
+  }
+  attPreviewUrl.value = ''
+  attPreviewText.value = ''
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+// 打印：把正文写进同源隐藏 iframe 再调用系统打印，避免新窗口被拦截。
+function printEmail() {
+  const current = activeMessage.value || email.value
+  if (!current?.emailId) {
+    return
+  }
+
+  const subject = current.subject || t('noSubject')
+  const body = formatImage(current.content || '')
+    || `<pre style="white-space:pre-wrap;word-break:break-word">${escapeHtml(current.text || '')}</pre>`
+
+  const frame = document.createElement('iframe')
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0'
+  document.body.appendChild(frame)
+
+  const doc = frame.contentDocument
+  if (!doc) {
+    frame.remove()
+    return
+  }
+
+  doc.open()
+  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: #111; margin: 24px; line-height: 1.6; }
+  h1 { font-size: 18px; margin: 0 0 12px; word-break: break-word; }
+  .meta { font-size: 12px; color: #555; border-bottom: 1px solid #ddd; padding-bottom: 8px; margin-bottom: 16px; }
+  .meta div { margin: 2px 0; }
+  img { max-width: 100%; height: auto; }
+  blockquote { border-left: 2px solid #ddd; margin: 0; padding-left: 12px; color: #444; }
+  pre { white-space: pre-wrap; word-break: break-word; }
+</style></head><body>
+<h1>${escapeHtml(subject)}</h1>
+<div class="meta">
+  <div>${escapeHtml(current.name || '')} &lt;${escapeHtml(current.sendEmail || '')}&gt;</div>
+  <div>${escapeHtml(formateReceive(current.recipient))}</div>
+  <div>${escapeHtml(formatDetailDate(current.createTime))}</div>
+</div>
+<div class="body">${body}</div>
+</body></html>`)
+  doc.close()
+
+  window.setTimeout(() => {
+    try {
+      frame.contentWindow?.focus()
+      frame.contentWindow?.print()
+    } catch (e) {
+      console.error(e)
+    }
+    window.setTimeout(() => frame.remove(), 2000)
+  }, 300)
 }
 
 function formateReceive(recipient) {
@@ -665,6 +1110,197 @@ const handleDelete = () => {
   .content {
     display: flex;
     flex-direction: column;
+  }
+
+  .content-labels {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: -8px 0 16px;
+
+    .content-folder,
+    .content-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      color: var(--secondary-text-color);
+      background: var(--base-fill);
+    }
+
+    .content-folder {
+      color: var(--el-color-warning);
+    }
+
+    .label-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+  }
+
+  .thread-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .thread-card {
+    border: 1px solid var(--el-border-color-lighter);
+    border-radius: 12px;
+    background: var(--surface-subtle);
+    overflow: hidden;
+    transition: border-color 0.15s ease;
+
+    &.is-open {
+      border-color: var(--light-border);
+      background: var(--el-bg-color);
+    }
+  }
+
+  .thread-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 12px 14px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--base-fill);
+    }
+  }
+
+  .thread-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .thread-meta {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .thread-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13.5px;
+
+    .name {
+      font-weight: 600;
+      color: var(--el-text-color-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .addr {
+      color: var(--secondary-text-color);
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .unread-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--el-color-primary);
+      flex-shrink: 0;
+    }
+  }
+
+  .thread-summary {
+    margin-top: 3px;
+    font-size: 12.5px;
+    color: var(--secondary-text-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .thread-time {
+    font-size: 12px;
+    color: var(--secondary-text-color);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .thread-arrow {
+    color: var(--secondary-text-color);
+    flex-shrink: 0;
+  }
+
+  .thread-body {
+    padding: 4px 16px 18px;
+    border-top: 1px solid var(--el-border-color-lighter);
+
+    .shadow-html {
+      margin-top: 12px;
+    }
+  }
+
+  .thread-loading {
+    padding: 16px 0;
+    font-size: 13px;
+    color: var(--secondary-text-color);
+  }
+
+  .thread-spinner {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid var(--el-border-color-lighter);
+    border-top-color: var(--el-color-primary);
+    animation: thread-spin 0.8s linear infinite;
+  }
+
+  @keyframes thread-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .att-preview {
+    height: 72vh;
+    min-height: 320px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--surface-subtle);
+
+    .pdf-frame {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+
+    .text-frame {
+      margin: 0;
+      padding: 16px;
+      height: 100%;
+      box-sizing: border-box;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--el-text-color-primary);
+    }
   }
 
   .email-info {

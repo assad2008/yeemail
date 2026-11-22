@@ -12,6 +12,7 @@ import turnstileService from './turnstile-service';
 import roleService from './role-service';
 import { t } from '../i18n/i18n';
 import verifyRecordService from './verify-record-service';
+import signatureUtils from '../utils/signature-utils';
 
 const accountService = {
 
@@ -278,6 +279,19 @@ const accountService = {
 		let mainSort = mainAccountRow.sort === 0 ? 2 : mainAccountRow.sort + 1;
 		await orm(c).update(account).set({ sort: mainSort }).where(eq(account.accountId, mainAccountRow.accountId)).run();
 		await orm(c).update(account).set({ sort: mainSort - 1 }).where(and(eq(account.accountId, accountId),eq(account.userId,userId))).run();
+	},
+
+	// 按账号签名：留空表示跟随用户全局签名。
+	async setSignature(c, params, userId) {
+		const accountId = Number(params.accountId);
+		const accountRow = await this.selectById(c, accountId);
+		if (!accountRow || Number(accountRow.userId) !== Number(userId)) {
+			throw new BizError(t('noUserAccount'));
+		}
+
+		const signature = signatureUtils.sanitize(params.signature);
+		await orm(c).update(account).set({ signature }).where(eq(account.accountId, accountId)).run();
+		return signature;
 	}
 };
 

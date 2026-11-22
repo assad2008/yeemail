@@ -196,7 +196,7 @@ const contactService = {
 				email,
 				name: normalizeText(typeof item === 'string' ? '' : item?.name, 60),
 				remark: '',
-				groupName: ''
+				groupName: normalizeText(typeof item === 'string' ? '' : item?.groupName, 40)
 			});
 		}
 

@@ -15,7 +15,8 @@ import {useSettingStore} from '@/store/setting.js'
 defineExpose({
   clearEditor,
   focus,
-  getContent
+  getContent,
+  setContent
 })
 
 const props = defineProps({
@@ -69,6 +70,12 @@ const language = computed(() => {
 function clearEditor() {
   if (editor.value) {
     editor.value.setContent('');
+  }
+}
+
+function setContent(value) {
+  if (editor.value) {
+    editor.value.setContent(value || '');
   }
 }
 

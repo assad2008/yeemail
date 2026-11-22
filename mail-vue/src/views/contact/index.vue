@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="contact-page">
     <div class="contact-toolbar">
       <el-input
@@ -31,6 +31,18 @@
       </el-button>
 
       <span class="toolbar-spacer"></span>
+
+      <el-button class="toolbar-btn" :loading="importLoading" @click="triggerCsvImport">
+        <Icon icon="mdi:file-upload-outline" width="15" height="15" />
+        <span>{{ $t('importCsv') }}</span>
+      </el-button>
+      <input
+        ref="csvInputRef"
+        type="file"
+        accept=".csv,text/csv,text/plain"
+        class="csv-input"
+        @change="onCsvSelected"
+      />
 
       <el-button class="toolbar-btn" type="primary" @click="openAdd">
         <Icon icon="ion:add-outline" width="16" height="16" />
@@ -150,7 +162,7 @@ import { defineOptions, nextTick, onActivated, reactive, ref } from "vue";
 import { Icon } from "@iconify/vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { contactAdd, contactDelete, contactPage, contactUpdate } from "@/request/contact.js";
+import { contactAdd, contactDelete, contactPage, contactUpdate, contactImport } from "@/request/contact.js";
 import { isEmail } from "@/utils/verify-utils.js";
 import { tzDayjs } from "@/utils/day.js";
 
@@ -171,6 +183,8 @@ const saving = ref(false)
 const showDialog = ref(false)
 const formRef = ref(null)
 const selectedIds = ref([])
+const csvInputRef = ref(null)
+const importLoading = ref(false)
 let activated = false
 
 const form = reactive({
@@ -214,8 +228,7 @@ onActivated(() => {
 
 async function load() {
   loading.value = true
-  try {
-    const data = await contactPage({
+  try {    const data = await contactPage({
       page: query.page,
       size: query.size,
       keyword: query.keyword.trim()
@@ -357,6 +370,145 @@ function removeSelected() {
   }).catch(() => {
   })
 }
+
+function triggerCsvImport() {
+  csvInputRef.value?.click()
+}
+
+async function onCsvSelected(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+
+  importLoading.value = true
+  try {
+    const text = await readCsvFile(file)
+    const list = parseContactsCsv(text)
+    if (list.length === 0) {
+      ElMessage({ message: t('importCsvEmpty'), type: 'warning', plain: true })
+      return
+    }
+
+    await contactImport(list.slice(0, 500))
+    ElMessage({
+      message: t('importCsvSuccess', { count: Math.min(list.length, 500) }),
+      type: 'success',
+      plain: true
+    })
+    await load()
+  } catch (e) {
+    console.error(e)
+    ElMessage({ message: e?.message || t('importCsvFail'), type: 'error', plain: true })
+  } finally {
+    importLoading.value = false
+  }
+}
+
+// 支持 UTF-8 与带 BOM 的 CSV；GBK 编码的中文姓名这里不做转码。
+function readCsvFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      let text = String(reader.result || '')
+      if (text.charCodeAt(0) === 0xFEFF) {
+        text = text.slice(1)
+      }
+      resolve(text)
+    }
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(file, 'utf-8')
+  })
+}
+
+function parseCsvRows(text) {
+  const rows = []
+  let row = []
+  let field = ''
+  let inQuotes = false
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"'
+          i++
+        } else {
+          inQuotes = false
+        }
+      } else {
+        field += ch
+      }
+      continue
+    }
+
+    if (ch === '"') {
+      inQuotes = true
+    } else if (ch === ',') {
+      row.push(field)
+      field = ''
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') {
+        i++
+      }
+      row.push(field)
+      rows.push(row)
+      row = []
+      field = ''
+    } else {
+      field += ch
+    }
+  }
+
+  if (field || row.length > 0) {
+    row.push(field)
+    rows.push(row)
+  }
+
+  return rows.filter(item => item.some(cell => String(cell).trim()))
+}
+
+const EMAIL_HEADERS = ['email', 'e-mail', 'mail', '邮箱', '邮件地址', '地址']
+const NAME_HEADERS = ['name', '姓名', '名字', '昵称']
+const GROUP_HEADERS = ['group', 'groupname', '分组', '组']
+
+function parseContactsCsv(text) {
+  const rows = parseCsvRows(text)
+  if (rows.length === 0) {
+    return []
+  }
+
+  const header = rows[0].map(cell => String(cell).trim().toLowerCase())
+  const hasHeader = header.some(cell => EMAIL_HEADERS.includes(cell))
+  const emailIndex = hasHeader ? header.findIndex(cell => EMAIL_HEADERS.includes(cell)) : 0
+  const nameIndex = hasHeader ? header.findIndex(cell => NAME_HEADERS.includes(cell)) : 1
+  const groupIndex = hasHeader ? header.findIndex(cell => GROUP_HEADERS.includes(cell)) : 2
+  const dataRows = hasHeader ? rows.slice(1) : rows
+
+  const seen = new Set()
+  const contacts = []
+  for (const row of dataRows) {
+    let email = ''
+    if (emailIndex >= 0 && isEmail(String(row[emailIndex] || '').trim())) {
+      email = String(row[emailIndex]).trim()
+    } else {
+      email = row.map(cell => String(cell).trim()).find(cell => isEmail(cell)) || ''
+    }
+    if (!email) continue
+
+    const key = email.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+
+    contacts.push({
+      email,
+      name: nameIndex >= 0 ? String(row[nameIndex] || '').trim().slice(0, 60) : '',
+      groupName: groupIndex >= 0 ? String(row[groupIndex] || '').trim().slice(0, 40) : ''
+    })
+  }
+
+  return contacts
+}
 </script>
 
 <style lang="scss" scoped>
@@ -413,8 +565,7 @@ function removeSelected() {
 
 .contact-table {
   flex: 1;
-  min-height: 0;
-  border: 1px solid var(--light-border-color);
+  min-height: 0;  border: 1px solid var(--light-border-color);
   border-radius: 12px;
   overflow: hidden;
 
@@ -438,6 +589,10 @@ function removeSelected() {
   flex: none;
   display: flex;
   justify-content: flex-end;
+}
+
+.csv-input {
+  display: none;
 }
 
 .email-cell {

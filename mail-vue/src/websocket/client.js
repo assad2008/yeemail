@@ -11,6 +11,24 @@ export function isAutoRefreshEnabled(value) {
 	return Number(value) !== 1;
 }
 
+// 收件箱新邮件订阅：布局层建立连接，各页面按需订阅（避免每个页面各开一条连接）。
+const inboxSubscribers = new Set();
+
+export function onInboxMessage(callback) {
+	inboxSubscribers.add(callback);
+	return () => inboxSubscribers.delete(callback);
+}
+
+function emitInboxMessage(payload) {
+	for (const callback of inboxSubscribers) {
+		try {
+			callback(payload);
+		} catch (e) {
+			console.error(e);
+		}
+	}
+}
+
 // 创建一个作用域的实时连接。
 // scope=inbox 连用户 hub；scope=all-email 连共享 hub。
 export function createWsClient(scope) {
@@ -162,6 +180,9 @@ export function createWsClient(scope) {
 				return;
 			}
 			options?.onMessage?.(payload);
+			if (scope === 'inbox') {
+				emitInboxMessage(payload);
+			}
 		};
 
 		socket.onerror = () => {

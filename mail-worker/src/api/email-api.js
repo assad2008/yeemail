@@ -75,6 +75,26 @@ app.get('/email/attList', async (c) => {
 	return c.json(result.ok(attList));
 });
 
+// 附件在线预览：只对 PDF / 纯文本内联返回，其它类型仍按下载处理。
+app.get('/email/attPreview', async (c) => {
+	const { row, obj } = await attService.previewInfo(c, c.req.query(), userContext.getUserId(c));
+	const previewMime = attService.previewMime(row);
+	const filename = encodeURIComponent(row.filename || 'file')
+		.replace(/['()*]/g, ch => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+
+	const headers = new Headers({
+		'Content-Type': previewMime || 'application/octet-stream',
+		'Content-Disposition': `${previewMime ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
+		'Cache-Control': 'private, no-store',
+		'X-Content-Type-Options': 'nosniff'
+	});
+	if (row.size) {
+		headers.set('Content-Length', String(row.size));
+	}
+
+	return new Response(obj.body, { headers });
+});
+
 app.post('/email/send', async (c) => {
 	const email = await emailService.send(c, await c.req.json(), userContext.getUserId(c));
 	return c.json(result.ok(email));
@@ -83,5 +103,15 @@ app.post('/email/send', async (c) => {
 app.put('/email/read', async (c) => {
 	await emailService.read(c, await c.req.json(), userContext.getUserId(c));
 	return c.json(result.ok());
+})
+
+app.get('/email/unreadCount', async (c) => {
+	const data = await emailService.unreadCounts(c, userContext.getUserId(c));
+	return c.json(result.ok(data));
+})
+
+app.put('/email/archive', async (c) => {
+	const count = await emailService.archive(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok({ count }));
 })
 

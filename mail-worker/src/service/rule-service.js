@@ -155,6 +155,7 @@ const ruleService = {
 			const patch = {};
 			if (result.delete) {
 				patch.isDel = isDel.DELETE;
+				patch.deleteTime = new Date().toISOString().slice(0, 19).replace('T', ' ');
 			}
 			if (result.markRead) {
 				patch.unread = emailConst.unread.READ;

@@ -80,6 +80,36 @@
                 />
               </div>
             </div>
+
+            <div class="search-content-title">{{ t('advancedSearch') }}</div>
+            <div class="search-filters">
+              <el-check-tag :checked="unreadOnly" @change="unreadOnly = $event">{{ t('searchUnreadOnly') }}</el-check-tag>
+              <el-check-tag :checked="starredOnly" @change="starredOnly = $event">{{ t('searchStarredOnly') }}</el-check-tag>
+              <el-check-tag :checked="hasAtt" @change="hasAtt = $event">{{ t('searchHasAttachment') }}</el-check-tag>
+              <el-input
+                v-model="domain"
+                class="domain-input"
+                clearable
+                :placeholder="`${t('senderDomain')}：${t('senderDomainPlaceholder')}`"
+                @keyup.enter="handleSearch"
+              />
+            </div>
+
+            <div class="search-saved">
+              <div class="saved-head">
+                <span>{{ t('savedSearches') }}</span>
+                <el-button link type="primary" size="small" @click="saveCurrentSearch">{{ t('saveSearch') }}</el-button>
+              </div>
+              <div class="saved-list" v-if="savedSearches.length">
+                <span class="saved-item" v-for="item in savedSearches" :key="item.id" @click="applySaved(item)">
+                  <span class="saved-name">{{ item.name }}</span>
+                  <button type="button" class="saved-del" @click.stop="removeSaved(item)" :aria-label="t('deleteSavedSearch')">
+                    <Icon icon="material-symbols-light:close-rounded" width="12" height="12" />
+                  </button>
+                </span>
+              </div>
+              <div class="saved-empty" v-else>{{ t('noSavedSearches') }}</div>
+            </div>
           </div>
           <div class="search-actions">
             <el-button @click="handleReset">{{ t('reset') }}</el-button>
@@ -95,6 +125,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 const { t } = useI18n()
 const emit = defineEmits(['search', 'reset'])
@@ -115,6 +146,11 @@ const searchText = ref('')
 const searchType = ref('subject')
 const startDate = ref('')
 const endDate = ref('')
+const unreadOnly = ref(false)
+const starredOnly = ref(false)
+const hasAtt = ref(false)
+const domain = ref('')
+const savedSearches = ref([])
 const visible = ref(false)
 const selectedSearchOption = computed(() =>
   props.searchOptions.find(option => option.type === searchType.value)
@@ -141,6 +177,10 @@ const savedSearchSummary = computed(() => {
   } else if (params.endDate) {
     parts.push(`${t('searchSummaryBefore')}:${formatSummaryDate(params.endDate)}`)
   }
+  if (params.unreadOnly) parts.push(t('searchUnreadOnly'))
+  if (params.starredOnly) parts.push(t('searchStarredOnly'))
+  if (params.hasAtt) parts.push(t('searchHasAttachment'))
+  if (params.domain) parts.push(`@${params.domain}`)
   return parts.join('\u00a0\u00a0')
 })
 const searchPlaceholder = computed(() =>
@@ -169,6 +209,7 @@ function openSearch() {
     return
   }
 
+  loadSavedSearches()
   restoreSavedSearch()
   visible.value = true
 }
@@ -203,6 +244,84 @@ function restoreSavedSearch() {
     : props.searchOptions[0]?.type || 'subject'
   startDate.value = toLocalSearchDate(params.startDate)
   endDate.value = toLocalSearchDate(params.endDate)
+  unreadOnly.value = Number(params.unreadOnly) === 1
+  starredOnly.value = Number(params.starredOnly) === 1
+  hasAtt.value = Number(params.hasAtt) === 1
+  domain.value = params.domain || ''
+}
+
+function buildParams() {
+  return {
+    text: searchText.value.trim(),
+    type: searchType.value,
+    startDate: formatSearchDate(startDate.value),
+    endDate: formatSearchDate(endDate.value, true),
+    unreadOnly: unreadOnly.value ? 1 : 0,
+    starredOnly: starredOnly.value ? 1 : 0,
+    hasAtt: hasAtt.value ? 1 : 0,
+    domain: domain.value.trim().replace(/^@+/, '')
+  }
+}
+
+const SAVED_KEY = 'mail-saved-searches'
+
+function loadSavedSearches() {
+  try {
+    const raw = localStorage.getItem(SAVED_KEY)
+    savedSearches.value = raw ? JSON.parse(raw) : []
+  } catch (e) {
+    savedSearches.value = []
+  }
+}
+
+function persistSavedSearches() {
+  localStorage.setItem(SAVED_KEY, JSON.stringify(savedSearches.value))
+}
+
+function saveCurrentSearch() {
+  const params = buildParams()
+  if (!params.text && !params.startDate && !params.endDate && !params.unreadOnly
+      && !params.starredOnly && !params.hasAtt && !params.domain) {
+    return
+  }
+
+  ElMessageBox.prompt(t('savedSearchName'), t('saveSearch'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    inputValue: params.text || t('advancedSearch')
+  }).then(({ value }) => {
+    const name = String(value || '').trim()
+    if (!name) return
+    savedSearches.value.unshift({
+      id: Date.now(),
+      name: name.slice(0, 40),
+      params
+    })
+    savedSearches.value = savedSearches.value.slice(0, 20)
+    persistSavedSearches()
+    ElMessage({ message: t('savedSearchSaved'), type: 'success', plain: true })
+  }).catch(() => {})
+}
+
+function applySaved(item) {
+  const params = item.params || {}
+  searchText.value = params.text || ''
+  searchType.value = params.type || 'subject'
+  startDate.value = toLocalSearchDate(params.startDate)
+  endDate.value = toLocalSearchDate(params.endDate)
+  unreadOnly.value = Number(params.unreadOnly) === 1
+  starredOnly.value = Number(params.starredOnly) === 1
+  hasAtt.value = Number(params.hasAtt) === 1
+  domain.value = params.domain || ''
+  props.store.setSearchParams(buildParams())
+  emit('search', searchText.value.trim(), searchType.value)
+  closeSearch()
+}
+
+function removeSaved(item) {
+  savedSearches.value = savedSearches.value.filter(row => row.id !== item.id)
+  persistSavedSearches()
+  ElMessage({ message: t('savedSearchDeleted'), type: 'success', plain: true })
 }
 
 function toLocalSearchDate(dateValue) {
@@ -261,12 +380,7 @@ function formatSearchDate(dateValue, endOfDay = false) {
 }
 
 function handleSearch() {
-  props.store.setSearchParams({
-    text: searchText.value.trim(),
-    type: searchType.value,
-    startDate: formatSearchDate(startDate.value),
-    endDate: formatSearchDate(endDate.value, true),
-  })
+  props.store.setSearchParams(buildParams())
   emit('search', searchText.value.trim(), searchType.value)
   closeSearch()
 }
@@ -276,11 +390,19 @@ function handleReset() {
   searchType.value = 'subject'
   startDate.value = ''
   endDate.value = ''
+  unreadOnly.value = false
+  starredOnly.value = false
+  hasAtt.value = false
+  domain.value = ''
   props.store.setSearchParams({
     text: '',
     type: 'subject',
     startDate: '',
     endDate: '',
+    unreadOnly: 0,
+    starredOnly: 0,
+    hasAtt: 0,
+    domain: ''
   })
   emit('reset')
   closeSearch()
@@ -544,5 +666,92 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 8px;
   padding: 18px 12px 10px;
+}
+
+.search-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+
+  :deep(.el-check-tag) {
+    font-size: 12.5px;
+    font-weight: 400;
+    border-radius: 8px;
+    padding: 5px 10px;
+  }
+
+  .domain-input {
+    flex: 1;
+    min-width: 160px;
+  }
+}
+
+.search-saved {
+  margin-top: 16px;
+
+  .saved-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--regular-text-color);
+  }
+
+  .saved-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .saved-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px 6px 3px 10px;
+    border-radius: 8px;
+    background: var(--el-fill-color-light);
+    color: var(--regular-text-color);
+    font-size: 12.5px;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--base-fill);
+    }
+  }
+
+  .saved-name {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .saved-del {
+    width: 18px;
+    height: 18px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--secondary-text-color);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--el-fill-color);
+      color: var(--el-color-danger);
+    }
+  }
+
+  .saved-empty {
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--secondary-text-color);
+  }
 }
 </style>

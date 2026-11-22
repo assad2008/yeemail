@@ -20,6 +20,8 @@ const en = {
 	outboxTimeRange: 'Scheduled time must be within the next year',
 	outboxTooLarge: 'Scheduled message is too large',
 	outboxNotRetryable: 'This task cannot be retried',
+	labelNameRequired: 'Label name cannot be empty',
+	labelLimitReached: 'Label limit reached',
 	notExistDomain: 'Email domain does not exist',
 	isDelAccount: 'This Email has been deleted',
 	isRegAccount: 'This Email is already registered',

@@ -12,3 +12,7 @@ export function userDelete() {
     return http.delete('/my/delete')
 }
 
+export function setMySignature(signature) {
+    return http.put('/my/setSignature', {signature})
+}
+

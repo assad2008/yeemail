@@ -25,12 +25,22 @@
 import Aside from '@/layout/aside/index.vue'
 import Header from '@/layout/header/index.vue'
 import Main from '@/layout/main/index.vue'
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useUiStore } from "@/store/ui.js";
+import { useEmailStore } from "@/store/email.js";
+import { useSettingStore } from "@/store/setting.js";
 import { hasPerm } from "@/perm/perm.js";
 import writer from '@/layout/write/index.vue'
+import router from "@/router/index.js";
+import { emailDetail } from "@/request/email.js";
+import { inboxWs, isAutoRefreshEnabled } from "@/websocket/client.js";
+import { isNotifyEnabled, showMailNotification } from "@/utils/notify.js";
+import { setFaviconBadge } from "@/utils/badge.js";
+import { flushPendingSends } from "@/utils/send-queue.js";
 
 const uiStore = useUiStore();
+const emailStore = useEmailStore();
+const settingStore = useSettingStore();
 const writerRef = ref({})
 const isMobile = ref(window.innerWidth < 1025)
 const isDesktopCollapsed = computed(() => !isMobile.value && !uiStore.asideShow)
@@ -48,6 +58,58 @@ const handleResize = () => {
     uiStore.asideShow = !nextMobile
   }
 }
+
+// 标签页标题与 favicon 上的未读数
+function applyUnreadBadge() {
+  const count = Number(emailStore.unreadTotal || 0)
+  const base = settingStore.settings.title || 'Cloud Mail'
+  document.title = count > 0 ? `(${count}) ${base}` : base
+  setFaviconBadge(count)
+}
+
+function onMailPush(payload) {
+  emailStore.refreshUnread(400)
+  if (document.visibilityState === 'visible') {
+    return
+  }
+  if (!isNotifyEnabled()) {
+    return
+  }
+  void notifyMail(payload)
+}
+
+async function notifyMail(payload) {
+  let detail = null
+  try {
+    detail = await emailDetail(payload?.emailId)
+  } catch (e) {
+    console.error(e)
+  }
+
+  showMailNotification({
+    title: detail?.name || detail?.sendEmail || settingStore.settings.title || 'Cloud Mail',
+    body: detail?.subject || '',
+    tag: `mail-${payload?.emailId || ''}`,
+    onClick: () => {
+      if (!detail) {
+        router.push({ name: 'email' })
+        return
+      }
+      emailStore.contentData.email = emailStore.toContentEmail(detail)
+      emailStore.contentData.delType = 'logic'
+      emailStore.contentData.showStar = true
+      emailStore.contentData.showReply = true
+      emailStore.contentData.showUnread = true
+      router.push({ name: 'content', params: { mailbox: 'inbox' } })
+    }
+  })
+}
+
+watch(() => emailStore.unreadTotal, applyUnreadBadge)
+watch(() => settingStore.settings.title, applyUnreadBadge)
+watch(() => settingStore.settings.autoRefresh, () => {
+  inboxWs.sync()
+})
 
 const handleGlobalKeydown = (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -72,11 +134,24 @@ onMounted(() => {
   uiStore.asideShow = window.innerWidth > 1024
   window.addEventListener('resize', handleResize)
   window.addEventListener('keydown', handleGlobalKeydown)
+
+  // 收件箱实时连接放到布局层：任何页面都能收到新邮件并刷新未读角标。
+  inboxWs.start({
+    isEnabled: () => isAutoRefreshEnabled(settingStore.settings.autoRefresh),
+    onMessage: onMailPush
+  })
+
+  emailStore.refreshUnread(0)
+  applyUnreadBadge()
+  void flushPendingSends()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
   window.removeEventListener('keydown', handleGlobalKeydown)
+  inboxWs.stop()
+  document.title = settingStore.settings.title || document.title
+  setFaviconBadge(0)
 })
 </script>
 

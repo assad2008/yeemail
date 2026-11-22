@@ -31,6 +31,7 @@
           <div class="account" :title="item.email">
             <span class="account-local">{{ splitEmail(item.email).local }}</span>
             <span class="account-domain" v-if="splitEmail(item.email).domain">@{{ splitEmail(item.email).domain }}</span>
+            <span class="account-unread" v-if="unreadOf(item)">{{ unreadOf(item) > 99 ? '99+' : unreadOf(item) }}</span>
           </div>
           <div class="opt">
             <div class="send-email" @click.stop>
@@ -86,6 +87,7 @@
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item v-if="hasPerm('email:send')" @click="openSetName(item)">{{ $t('rename') }}</el-dropdown-item>
+                    <el-dropdown-item @click="openSignature(item)">{{ $t('setSignature') }}</el-dropdown-item>
                     <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId" @click="setAsTop(item, index)">{{ $t('pin') }}</el-dropdown-item>
                     <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId && hasPerm('account:delete')"
                                       @click="remove(item)">{{ $t('delete') }}
@@ -187,6 +189,23 @@
         </el-button>
       </div>
     </el-dialog>
+
+    <el-dialog v-model="signatureShow" :title="$t('signatureAccount')" width="520">
+      <div class="signature-box">
+        <p class="signature-desc">{{ $t('signatureAccountDesc') }}</p>
+        <el-input
+          v-model="signatureText"
+          type="textarea"
+          :rows="6"
+          maxlength="3000"
+          :placeholder="$t('signaturePlaceholder')"
+        />
+      </div>
+      <template #footer>
+        <el-button @click="signatureShow = false">{{ $t('cancel') }}</el-button>
+        <el-button type="primary" :loading="signatureLoading" @click="saveSignature">{{ $t('save') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -199,8 +218,10 @@ import {
   accountDelete,
   accountSetName,
   accountSetAllReceive,
-  accountSetAsTop
+  accountSetAsTop,
+  accountSetSignature
 } from "@/request/account.js";
+import { ElMessage } from "element-plus";
 import { sleep } from "@/utils/time-utils.js"
 import { isEmail } from "@/utils/verify-utils.js";
 import { useSettingStore } from "@/store/setting.js";
@@ -225,6 +246,9 @@ const noLoading = ref(false)
 const loading = ref(false)
 const followLoading = ref(false);
 const verifyShow = ref(false)
+const signatureShow = ref(false)
+const signatureText = ref('')
+const signatureLoading = ref(false)
 const setNameShow = ref(false)
 const setNameLoading = ref(false)
 const accountName = ref(null)
@@ -360,6 +384,32 @@ function openSetName(accountItem) {
   accountName.value = accountItem.name
   account = accountItem
   setNameShow.value = true
+}
+
+function unreadOf(item) {
+  return Number(emailStore.unreadByAccount?.[item.accountId] || 0)
+}
+
+function openSignature(accountItem) {
+  account = accountItem
+  signatureText.value = accountItem.signature || ''
+  signatureShow.value = true
+}
+
+async function saveSignature() {
+  if (!account || signatureLoading.value) return
+  signatureLoading.value = true
+  try {
+    const value = await accountSetSignature(account.accountId, signatureText.value)
+    account.signature = value || ''
+    if (accountStore.currentAccount?.accountId === account.accountId) {
+      accountStore.currentAccount.signature = account.signature
+    }
+    signatureShow.value = false
+    ElMessage({ message: t('signatureAccountSaved'), type: 'success', plain: true })
+  } finally {
+    signatureLoading.value = false
+  }
 }
 
 function setAllReceive(account) {
@@ -703,6 +753,18 @@ function submit() {
     margin-top: 14px;
   }
 
+  .signature-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    .signature-desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--secondary-text-color);
+    }
+  }
+
   .item {
     position: relative;
     background-color: var(--surface-card);
@@ -733,6 +795,23 @@ function submit() {
       .account-domain {
         font-weight: 400;
         color: var(--secondary-text-color);
+      }
+
+      .account-unread {
+        margin-left: 6px;
+        padding: 0 5px;
+        min-width: 17px;
+        height: 16px;
+        border-radius: 8px;
+        background: var(--el-color-primary);
+        color: #fff;
+        font-size: 10.5px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        vertical-align: 1px;
+        font-variant-numeric: tabular-nums;
       }
     }
 

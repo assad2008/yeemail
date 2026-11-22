@@ -72,6 +72,49 @@
           </div>
         </section>
 
+        <section class="setting-card">
+          <div class="card-title">{{ $t('signature') }} &amp; {{ $t('desktopNotify') }}</div>
+          <div class="card-rows">
+            <div class="setting-row row-align-top">
+              <div class="row-label">{{ $t('signatureGlobal') }}</div>
+              <div class="row-value signature-value">
+                <el-input
+                  v-model="signatureText"
+                  type="textarea"
+                  :rows="5"
+                  maxlength="3000"
+                  :placeholder="$t('signaturePlaceholder')"
+                />
+                <div class="signature-actions">
+                  <span class="signature-desc">{{ $t('signatureGlobalDesc') }}</span>
+                  <el-button type="primary" size="small" :loading="signatureLoading" @click="saveSignature">
+                    {{ $t('save') }}
+                  </el-button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="row-label">{{ $t('desktopNotify') }}</div>
+              <div class="row-value inline-value">
+                <el-switch :model-value="notifyOn" @change="toggleNotify" />
+                <span class="setting-desc">{{ $t('desktopNotifyDesc') }}</span>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="row-label">{{ $t('undoSendSetting') }}</div>
+              <div class="row-value inline-value">
+                <el-select v-model="undoSecondsValue" style="width: 110px" @change="saveUndoSeconds">
+                  <el-option :label="$t('undoDisabled')" :value="0" />
+                  <el-option v-for="item in undoOptions" :key="item" :label="`${item} ${$t('seconds')}`" :value="item" />
+                </el-select>
+                <span class="setting-desc">{{ $t('undoSendSettingDesc') }}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section class="setting-card rule-card">
           <div class="card-title rule-title">
             <span>{{ $t('mailRules') }}</span>
@@ -190,13 +233,16 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, defineOptions } from 'vue'
+import { computed, onMounted, reactive, ref, watch, defineOptions } from 'vue'
 import { resetPassword, userDelete } from "@/request/my.js";
 import { ruleDelete, ruleList, ruleSave } from "@/request/rule.js";
 import { outboxDelete, outboxList, outboxRetry } from "@/request/outbox.js";
 import { useUserStore } from "@/store/user.js";
 import router from "@/router/index.js";
 import { accountSetName } from "@/request/account.js";
+import { setMySignature } from "@/request/my.js";
+import { requestNotifyPermission, setNotifyEnabled, isNotifyEnabled } from "@/utils/notify.js";
+import { getUndoSeconds, setUndoSeconds } from "@/utils/send-queue.js";
 import { useAccountStore } from "@/store/account.js";
 import { useI18n } from "vue-i18n";
 import { useSettingStore } from "@/store/setting.js";
@@ -212,6 +258,57 @@ const setPwdLoading = ref(false)
 const setNameShow = ref(false)
 const accountName = ref(null)
 const langSelect = ref(settingStore.lang)
+const signatureText = ref(userStore.user.signature || '')
+const signatureLoading = ref(false)
+const notifyOn = ref(isNotifyEnabled())
+const undoSecondsValue = ref(getUndoSeconds())
+const undoOptions = [3, 5, 8, 10]
+
+watch(() => userStore.user.signature, value => {
+  if (value !== undefined) {
+    signatureText.value = value || ''
+  }
+})
+
+async function saveSignature() {
+  if (signatureLoading.value) return
+  signatureLoading.value = true
+  try {
+    const value = await setMySignature(signatureText.value)
+    userStore.user.signature = value || ''
+    ElMessage({ message: t('signatureSaved'), type: 'success', plain: true })
+  } finally {
+    signatureLoading.value = false
+  }
+}
+
+async function toggleNotify(value) {
+  if (!value) {
+    setNotifyEnabled(false)
+    notifyOn.value = false
+    return
+  }
+
+  const permission = await requestNotifyPermission()
+  if (permission === 'granted') {
+    setNotifyEnabled(true)
+    notifyOn.value = true
+    ElMessage({ message: t('desktopNotifyOn'), type: 'success', plain: true })
+    return
+  }
+
+  notifyOn.value = false
+  setNotifyEnabled(false)
+  ElMessage({
+    message: permission === 'unsupported' ? t('desktopNotifyUnsupported') : t('desktopNotifyDenied'),
+    type: 'warning',
+    plain: true
+  })
+}
+
+function saveUndoSeconds(value) {
+  setUndoSeconds(value)
+}
 
 const rules = ref([])
 const ruleShow = ref(false)
@@ -665,6 +762,33 @@ function submitPwd() {
   .row-value {
     min-width: 0;
     color: var(--el-text-color-primary);
+
+    &.signature-value {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    &.inline-value {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .signature-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .signature-desc,
+    .setting-desc {
+      font-size: 12.5px;
+      color: var(--secondary-text-color);
+      font-weight: 400;
+    }
   }
 }
 
