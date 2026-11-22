@@ -434,58 +434,6 @@
               </div>
             </div>
           </div>
-
-          <div class="settings-card about">
-            <div class="card-title">{{ $t('about') }}</div>
-            <div class="card-content">
-              <div class="concerning-item">
-                <span>{{ $t('version') }} :</span>
-                <el-badge is-dot :hidden="!hasUpdate">
-                  <el-button @click="jump('https://github.com/maillab/cloud-mail/releases')">
-                    {{ currentVersion }}
-                    <template #icon>
-                      <Icon icon="qlementine-icons:version-control-16" style="font-size: 20px" color="#1890FF"/>
-                    </template>
-                  </el-button>
-                </el-badge>
-              </div>
-              <div class="concerning-item">
-                <span>{{ $t('community') }} : </span>
-                <div class="community">
-                  <el-button @click="jump('https://github.com/maillab/cloud-mail')">
-                    Github
-                    <template #icon>
-                      <Icon icon="codicon:github-inverted" width="22" height="22"/>
-                    </template>
-                  </el-button>
-                  <el-button @click="jump('https://t.me/cloud_mail_tg')">
-                    Telegram
-                    <template #icon>
-                      <Icon icon="logos:telegram" width="30" height="30"/>
-                    </template>
-                  </el-button>
-                </div>
-              </div>
-              <div class="concerning-item">
-                <span>{{ $t('support') }} : </span>
-                <el-button @click="jump('https://docs.skymail.ink/support.html')">
-                  {{ t('supportDesc') }}
-                  <template #icon>
-                    <Icon color="#79D6B5" icon="simple-icons:buymeacoffee" width="20" height="20"/>
-                  </template>
-                </el-button>
-              </div>
-              <div class="concerning-item">
-                <span>{{ $t('help') }} : </span>
-                <el-button @click="jump('https://docs.skymail.ink')">
-                  {{ t('document') }}
-                  <template #icon>
-                    <Icon color="#79D6B5" icon="fluent-color:document-32" width="18" height="18"/>
-                  </template>
-                </el-button>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -941,15 +889,11 @@ import loading from "@/components/loading/index.vue";
 import {getTextWidth} from "@/utils/text.js";
 import {fileToBase64} from "@/utils/file-utils.js"
 import {useI18n} from 'vue-i18n';
-import axios from "axios";
 
 defineOptions({
   name: 'sys-setting'
 })
 
-const currentVersion = 'v3.6.0'
-const hasUpdate = ref(false)
-let getUpdateErrorCount = 1;
 const {t, locale} = useI18n();
 const firstLoading = ref(true)
 const settingReady = ref(false)
@@ -1084,7 +1028,6 @@ const tgMsgTextOption = [{label: t('show'), value: 'show'}, {label: t('hide'), v
 const tgMsgLabelWidth = computed(() => locale.value === 'en' ? '120px' : '100px');
 
 getSettings()
-getUpdate()
 
 function maskSiteKey(value) {
   return value ? `${String(value).slice(0, 6)}******` : ''
@@ -1165,20 +1108,6 @@ const resendList = computed(() => {
 
   return list;
 });
-
-function getUpdate() {
-  if (getUpdateErrorCount > 5 || !getUpdateErrorCount) return
-  axios.get('https://api.github.com/repos/maillab/cloud-mail/releases/latest').then(({data}) => {
-    hasUpdate.value = data.name !== currentVersion
-    getUpdateErrorCount = 0
-  }).catch(e => {
-    getUpdateErrorCount++
-    setTimeout(() => {
-      getUpdate()
-    }, 2000)
-    console.error('检查更新失败：', e)
-  })
-}
 
 function saveAddVerifyCount() {
   if (!addVerifyCount.value) {
@@ -1697,13 +1626,6 @@ function saveTitle() {
   editSetting({title: editTitle.value})
 }
 
-function jump(href) {
-  const doc = document.createElement('a')
-  doc.href = href
-  doc.target = '_blank'
-  doc.click()
-}
-
 function editSetting(settingForm, refreshStatus = true) {
   if (settingLoading.value) return
   settingLoading.value = true
@@ -1795,14 +1717,25 @@ function editSetting(settingForm, refreshStatus = true) {
 }
 
 .card-grid {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 20px;
-  gap: 20px;
+  width: min(100%, 1520px);
+  margin: 0 auto;
+  padding: 24px 20px 32px;
+  column-count: 3;
+  column-gap: 18px;
+
+  @media (max-width: 1699px) {
+    width: min(100%, 1120px);
+    column-count: 2;
+  }
+
+  @media (max-width: 1180px) {
+    width: min(100%, 760px);
+    column-count: 1;
+  }
+
   @media (max-width: 1023px) {
-    gap: 15px;
-    padding: 15px;
+    width: 100%;
+    padding: 18px 16px 28px;
   }
 }
 
@@ -1824,51 +1757,85 @@ function editSetting(settingForm, refreshStatus = true) {
 }
 
 .bot-verify-select {
-  margin-left: 10px;
+  margin-left: 0;
 }
 
 .settings-card {
-  background-color: var(--el-bg-color);
-  border-radius: 6px;
-  border: 1px solid var(--el-border-color);
-  transition: all 300ms;
+  display: block;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  margin: 0 0 18px;
+  background: var(--surface-card);
+  border: 1px solid var(--light-border-color);
+  border-radius: 14px;
   overflow: hidden;
-  max-width: 900px;
-  width: 100%;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
 }
 
 
 .card-title {
+  padding: 18px 22px 0;
   font-size: 15px;
-  font-weight: bold;
-  padding: 15px 20px 12px;
-  border-bottom: 1px solid var(--el-border-color);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--el-text-color-primary);
 }
 
 .card-content {
-  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  padding: 8px 22px 14px;
 }
 
 .setting-item {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 10px;
-  font-weight: normal;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 0;
+  border-top: 1px solid var(--el-border-color-lighter);
+  font-size: 14px;
+  font-weight: 400;
+
+  &:first-child {
+    border-top: 0;
+    padding-top: 2px;
+  }
+
+  &:last-child {
+    padding-bottom: 2px;
+  }
 
   > div:first-child {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
+    min-width: 0;
+    color: var(--regular-text-color);
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.45;
   }
 
   > div:last-child {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    justify-items: flex-end;
-    font-weight: normal;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+    font-weight: 400;
+  }
+
+  @media (max-width: 520px) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+
+    > div:last-child {
+      justify-content: flex-start;
+    }
   }
 }
 
@@ -2047,8 +2014,10 @@ function editSetting(settingForm, refreshStatus = true) {
 }
 
 .bot-verify {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -2064,7 +2033,7 @@ function editSetting(settingForm, refreshStatus = true) {
 
   .el-button {
     width: 48px;
-    margin: 0 0 0 10px;
+    margin: 0;
   }
 }
 
@@ -2112,7 +2081,7 @@ function editSetting(settingForm, refreshStatus = true) {
 
   .el-button {
     width: 48px;
-    margin: 0 0 0 10px;
+    margin: 0;
   }
 }
 
@@ -2157,7 +2126,7 @@ function editSetting(settingForm, refreshStatus = true) {
 
   .el-button {
     width: 48px;
-    margin: 0 0 0 10px;
+    margin: 0;
   }
 }
 
@@ -2190,32 +2159,6 @@ function editSetting(settingForm, refreshStatus = true) {
     justify-content: center;
     align-items: center;
     gap: 5px;
-  }
-}
-
-.concerning-item {
-  display: flex;
-  align-items: center;
-
-  .community {
-    display: flex;
-    row-gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  :deep(.el-button) {
-    padding: 0 10px;
-    font-weight: normal;
-
-    i {
-      font-size: 22px;
-    }
-  }
-
-  > span:first-child {
-    font-weight: normal;
-    padding-right: 20px;
-    white-space: nowrap;
   }
 }
 

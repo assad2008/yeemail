@@ -6,6 +6,7 @@ const en = {
 	emptyAccountId: 'accountId cannot be empty',
 	notEmail: 'Invalid email',
 	notExistData: 'Data does not exist',
+	contactEmailExist: 'This email already exists in contacts',
 	draftTooLarge: 'Draft content is too large',
 	draftAttachmentTooLarge: 'Draft attachment exceeds 10MB',
 	draftAttachmentEmpty: 'Draft attachment is empty',

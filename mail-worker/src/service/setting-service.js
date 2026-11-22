@@ -224,6 +224,7 @@ const settingService = {
 			regVerifyOpen: settingRow.regVerifyOpen,
 			addVerifyOpen: settingRow.addVerifyOpen,
 			loginVerifyOpen: settingRow.loginVerifyOpen,
+			syncDelete: settingRow.syncDelete,
 			noticeTitle: settingRow.noticeTitle,
 			noticeContent: settingRow.noticeContent,
 			noticeType: settingRow.noticeType,

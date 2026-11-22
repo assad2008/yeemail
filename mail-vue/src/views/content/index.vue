@@ -18,15 +18,21 @@
           </button>
         </el-tooltip>
 
+        <el-tooltip v-if="isDeletedMailbox && hasPerm('email:delete')" :content="$t('restore')" placement="bottom" :show-after="400">
+          <button type="button" class="bar-icon-btn" @click="handleRestore" :aria-label="$t('restore')">
+            <Icon icon="mdi:restore" width="18" height="18"/>
+          </button>
+        </el-tooltip>
+
         <el-tooltip :content="$t('downloadRaw')" placement="bottom" :show-after="400">
           <button type="button" class="bar-icon-btn" @click="downloadRaw" :aria-label="$t('downloadRaw')">
             <Icon icon="system-uicons:push-down" width="17" height="17"/>
           </button>
         </el-tooltip>
 
-        <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="400">
-          <button type="button" class="bar-icon-btn bar-icon-danger" @click="handleDelete" :aria-label="$t('delete')">
-            <Icon icon="uiw:delete" width="15" height="15"/>
+        <el-tooltip v-if="hasPerm('email:delete')" :content="isDeletedMailbox ? $t('deletePermanently') : $t('delete')" placement="bottom" :show-after="400">
+          <button type="button" class="bar-icon-btn bar-icon-danger" @click="handleDelete" :aria-label="isDeletedMailbox ? $t('deletePermanently') : $t('delete')">
+            <Icon :icon="isDeletedMailbox ? 'mdi:delete-forever-outline' : 'uiw:delete'" width="15" height="15"/>
           </button>
         </el-tooltip>
       </div>
@@ -149,7 +155,7 @@ import ShadowHtml from '@/components/shadow-html/index.vue'
 import { computed, reactive, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { emailDelete, emailRaw, emailRead } from "@/request/email.js";
+import { emailDelete, emailRaw, emailRead, emailTrashDelete, emailTrashRestore } from "@/request/email.js";
 import { Icon } from "@iconify/vue";
 import { useEmailStore } from "@/store/email.js";
 import { useAccountStore } from "@/store/account.js";
@@ -185,6 +191,8 @@ const email = computed(() => emailStore.contentData.email || {
   text: '',
   recipient: '[]',
 })
+
+const isDeletedMailbox = computed(() => emailStore.contentData.delType === 'deleted')
 
 const ccText = computed(() => formateReceive(email.value.cc))
 
@@ -253,7 +261,7 @@ async function downloadRaw() {
   }
 
   try {
-    const blob = await emailRaw(email.value.emailId)
+    const blob = await emailRaw(email.value.emailId, isDeletedMailbox.value)
     if (blob.type?.includes('application/json')) {
       const text = await blob.text()
       let message = t('rawDownloadFail')
@@ -431,7 +439,43 @@ const handleBack = () => {
   router.back()
 }
 
+const handleRestore = () => {
+  const emailId = email.value.emailId
+  if (!emailId) return
+
+  emailTrashRestore([emailId]).then(() => {
+    ElMessage({
+      message: t('restoreEmailSuccessMsg'),
+      type: 'success',
+      plain: true,
+    })
+    emailStore.trashScroll?.deleteEmail?.([emailId])
+    emailStore.emailScroll?.refreshList?.()
+    emailStore.sendScroll?.refreshList?.()
+    router.back()
+  })
+}
+
 const handleDelete = () => {
+  if (isDeletedMailbox.value) {
+    ElMessageBox.confirm(t('deletePermanentlyConfirm'), {
+      confirmButtonText: t('confirm'),
+      cancelButtonText: t('cancel'),
+      type: 'warning'
+    }).then(() => {
+      emailTrashDelete(email.value.emailId).then(() => {
+        ElMessage({
+          message: t('deletePermanentlySuccessMsg'),
+          type: 'success',
+          plain: true,
+        })
+        emailStore.deleteIds = [email.value.emailId]
+        router.back()
+      })
+    })
+    return
+  }
+
   ElMessageBox.confirm(t('delEmailConfirm'), {
     confirmButtonText: t('confirm'),
     cancelButtonText: t('cancel'),

@@ -7,6 +7,7 @@ export const useEmailStore = defineStore('email', {
         deleteIds: 0,
         starScroll: null,
         emailScroll: null,
+        trashScroll: null,
         cancelStarEmailId: 0,
         addStarEmailId: 0,
         contentData: {
@@ -81,7 +82,7 @@ export const useEmailStore = defineStore('email', {
             }
         },
         markListRead(emailId) {
-            const scrolls = [this.emailScroll, this.starScroll, this.sendScroll]
+            const scrolls = [this.emailScroll, this.starScroll, this.sendScroll, this.trashScroll]
             for (const scroll of scrolls) {
                 const list = scroll?.emailList
                 if (!list?.length) continue

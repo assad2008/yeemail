@@ -1,6 +1,6 @@
 import orm from '../entity/orm';
 import contact from '../entity/contact';
-import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, like, ne, or, sql } from 'drizzle-orm';
 import BizError from '../error/biz-error';
 import verifyUtils from '../utils/verify-utils';
 import { t } from '../i18n/i18n';
@@ -47,6 +47,38 @@ const contactService = {
 			.all();
 	},
 
+	// 联系人管理页：按页返回，带总数。
+	async page(c, params, userId) {
+		const size = params.size ? parseSize(params.size) : 20;
+		const page = Math.max(Number(params.page) || 1, 1);
+		const keyword = normalizeText(params.keyword, 60);
+		const conditions = [eq(contact.userId, userId)];
+
+		if (keyword) {
+			const pattern = `%${keyword}%`;
+			conditions.push(or(
+				like(contact.email, pattern),
+				like(contact.name, pattern),
+				like(contact.groupName, pattern)
+			));
+		}
+
+		const totalQuery = orm(c).select({ total: count() }).from(contact)
+			.where(and(...conditions))
+			.get();
+
+		const listQuery = orm(c).select().from(contact)
+			.where(and(...conditions))
+			.orderBy(desc(contact.updateTime), desc(contact.contactId))
+			.limit(size)
+			.offset((page - 1) * size)
+			.all();
+
+		const [list, totalRow] = await Promise.all([listQuery, totalQuery]);
+
+		return { list, total: totalRow?.total ?? 0 };
+	},
+
 	async add(c, params, userId) {
 		const email = normalizeEmail(params.email);
 		if (!email || !verifyUtils.isEmail(email)) {
@@ -87,6 +119,14 @@ const contactService = {
 			const email = normalizeEmail(params.email);
 			if (!email || !verifyUtils.isEmail(email)) {
 				throw new BizError(t('notEmail'));
+			}
+			const exist = await orm(c).select({ contactId: contact.contactId }).from(contact).where(and(
+				eq(contact.userId, userId),
+				sql`${contact.email} COLLATE NOCASE = ${email}`,
+				ne(contact.contactId, contactId)
+			)).get();
+			if (exist) {
+				throw new BizError(t('contactEmailExist'));
 			}
 			patch.email = email;
 		}

@@ -4,6 +4,10 @@ export function contactList(params) {
     return http.get('/contact/list', { params })
 }
 
+export function contactPage(params) {
+    return http.get('/contact/page', { params })
+}
+
 export function contactAdd(data) {
     return http.post('/contact/add', data)
 }

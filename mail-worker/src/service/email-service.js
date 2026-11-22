@@ -453,6 +453,148 @@ const emailService = {
 			.run();
 	},
 
+	// 已删除（回收站）：只按用户过滤，不要求邮箱仍存在，便于清理已删除邮箱里的邮件。
+	async deletedList(c, params, userId) {
+		let { emailId, size, full } = params;
+
+		emailId = Number(emailId) || 0;
+		size = Number(size);
+		full = Number(full) === 1;
+
+		if (!Number.isInteger(size) || size <= 0) {
+			size = 50;
+		}
+		if (size > 50) {
+			size = 50;
+		}
+
+		const conditions = [
+			eq(email.userId, userId),
+			eq(email.isDel, isDel.DELETE),
+			ne(email.status, emailConst.status.SAVING)
+		];
+
+		const countFilters = [...conditions];
+		if (emailId) {
+			conditions.push(lt(email.emailId, emailId));
+		}
+
+		const columns = full ? emailListColumns : emailBriefColumns;
+
+		const listQuery = orm(c).select({
+			...columns,
+			starId: star.starId
+		})
+			.from(email)
+			.leftJoin(
+				star,
+				and(
+					eq(star.emailId, email.emailId),
+					eq(star.userId, userId)
+				)
+			)
+			.where(and(...conditions))
+			.orderBy(desc(email.emailId))
+			.limit(size)
+			.all();
+
+		const totalQuery = orm(c).select({ total: count() }).from(email)
+			.where(and(...countFilters))
+			.get();
+
+		let [list, totalRow] = await Promise.all([listQuery, totalQuery]);
+
+		list = list.map(item => ({
+			...item,
+			isStar: item.starId != null ? 1 : 0
+		}));
+
+		if (full) {
+			await this.emailAddAtt(c, list);
+		} else {
+			this.applyListText(list);
+		}
+
+		return {
+			list,
+			total: totalRow?.total ?? 0,
+			latestEmail: { emailId: 0, accountId: 0, userId }
+		};
+	},
+
+	parseEmailIds(value) {
+		const list = Array.isArray(value) ? value : String(value ?? '').split(',');
+		const ids = list
+			.map(Number)
+			.filter(id => Number.isInteger(id) && id > 0);
+		return [...new Set(ids)].slice(0, 100);
+	},
+
+	// 还原回收站邮件：只还原仍属于当前用户且处于已删除状态的行。
+	async restore(c, params, userId) {
+		const emailIds = this.parseEmailIds(params.emailIds);
+		if (emailIds.length === 0) {
+			return;
+		}
+
+		await orm(c).update(email).set({ isDel: isDel.NORMAL }).where(
+			and(
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.DELETE),
+				inArray(email.emailId, emailIds)))
+			.run();
+	},
+
+	// 彻底删除回收站邮件：先确认归属，再清附件/星标/原文。
+	async physicsDeleteOwn(c, params, userId) {
+		const emailIds = this.parseEmailIds(params.emailIds);
+		if (emailIds.length === 0) {
+			return;
+		}
+
+		const owned = await orm(c).select({ emailId: email.emailId }).from(email).where(
+			and(
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.DELETE),
+				inArray(email.emailId, emailIds)))
+			.all();
+
+		const ownedIds = owned.map(row => row.emailId);
+		if (ownedIds.length === 0) {
+			return;
+		}
+
+		await this.physicsDelete(c, { emailIds: ownedIds.join(',') });
+	},
+
+	// 清空回收站：分批彻底删除，避免一次 subrequest 过多。
+	async clearDeleted(c, userId) {
+		const batchSize = 90;
+		let removed = 0;
+
+		while (true) {
+			const rows = await orm(c).select({ emailId: email.emailId }).from(email)
+				.where(and(
+					eq(email.userId, userId),
+					eq(email.isDel, isDel.DELETE)))
+				.limit(batchSize)
+				.all();
+
+			if (rows.length === 0) {
+				break;
+			}
+
+			await this.physicsDelete(c, { emailIds: rows.map(row => row.emailId).join(',') });
+			removed += rows.length;
+
+			if (rows.length < batchSize) {
+				break;
+			}
+		}
+
+		return removed;
+	},
+
 	// 兼容尚未执行 /init 的旧库：缺列时退回不含新字段的插入，避免收信直接失败。
 	async insertEmail(c, values) {
 		try {
@@ -1673,11 +1815,20 @@ const emailService = {
 		}).where(eq(email.emailId, emailId)).returning().get();
 	},
 
-	// 鉴权下载原始邮件：只返回属于当前用户且未删除的邮件。
+	// 鉴权下载原始邮件：只返回属于当前用户的邮件；默认排除已删除，回收站可显式包含。
 	async rawInfo(c, params, userId) {
 		const emailId = Number(params.emailId);
 		if (!Number.isInteger(emailId) || emailId <= 0) {
 			throw new BizError(t('notExistData'));
+		}
+
+		const includeDeleted = Number(params.deleted) === 1;
+		const conditions = [
+			eq(email.emailId, emailId),
+			eq(email.userId, userId)
+		];
+		if (!includeDeleted) {
+			conditions.push(eq(email.isDel, isDel.NORMAL));
 		}
 
 		const row = await orm(c).select({
@@ -1685,11 +1836,7 @@ const emailService = {
 			subject: email.subject,
 			rawKey: email.rawKey,
 			rawSize: email.rawSize
-		}).from(email).where(and(
-			eq(email.emailId, emailId),
-			eq(email.userId, userId),
-			eq(email.isDel, isDel.NORMAL)
-		)).get();
+		}).from(email).where(and(...conditions)).get();
 
 		if (!row?.rawKey) {
 			throw new BizError(t('rawNotAvailable'));

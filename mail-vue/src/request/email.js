@@ -17,8 +17,24 @@ export function emailDetail(emailId) {
     return http.get('/email/detail', {params: {emailId}, noMsg: true})
 }
 
-export function emailRaw(emailId) {
-    return http.get('/email/raw', {params: {emailId}, responseType: 'blob', noMsg: true})
+export function emailRaw(emailId, deleted = false) {
+    return http.get('/email/raw', {params: {emailId, deleted: deleted ? 1 : undefined}, responseType: 'blob', noMsg: true})
+}
+
+export function emailTrashList(emailId, size, full) {
+    return http.get('/email/trashList', {params: {emailId, size, full}})
+}
+
+export function emailTrashRestore(emailIds) {
+    return http.put('/email/trashRestore', {emailIds})
+}
+
+export function emailTrashDelete(emailIds) {
+    return http.delete('/email/trashDelete?emailIds=' + emailIds)
+}
+
+export function emailTrashClear() {
+    return http.delete('/email/trashClear')
 }
 
 export function emailThread(threadKey) {

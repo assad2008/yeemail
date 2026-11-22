@@ -71,16 +71,29 @@
           </button>
         </el-tooltip>
 
-        <el-tooltip :disabled="!collapsed" :content="$t('settings')" placement="right" :show-after="150">
+        <el-tooltip v-if="hasPerm('email:delete')" :disabled="!collapsed" :content="$t('trash')" placement="right" :show-after="150">
           <button
             type="button"
             class="nav-item"
-            :class="{ 'is-active': route.meta.name === 'setting' }"
-            @click="router.push({ name: 'setting' })"
-            :aria-label="$t('settings')"
+            :class="{ 'is-active': isNavActive('trash', 'deleted') }"
+            @click="router.push({ name: 'trash' })"
+            :aria-label="$t('trash')"
           >
-            <span class="nav-icon"><Icon icon="fluent:settings-48-regular" width="18" height="18" /></span>
-            <span v-if="!collapsed" class="menu-name">{{ $t('settings') }}</span>
+            <span class="nav-icon"><Icon icon="mdi:email-remove" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('trash') }}</span>
+          </button>
+        </el-tooltip>
+
+        <el-tooltip :disabled="!collapsed" :content="$t('contacts')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': route.meta.name === 'contact' }"
+            @click="router.push({ name: 'contact' })"
+            :aria-label="$t('contacts')"
+          >
+            <span class="nav-icon"><Icon icon="mdi:account-multiple-outline" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('contacts') }}</span>
           </button>
         </el-tooltip>
 

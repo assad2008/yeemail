@@ -50,6 +50,26 @@ app.delete('/email/delete', async (c) => {
 	return c.json(result.ok());
 });
 
+app.get('/email/trashList', async (c) => {
+	const data = await emailService.deletedList(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok(data));
+});
+
+app.put('/email/trashRestore', async (c) => {
+	await emailService.restore(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok());
+});
+
+app.delete('/email/trashDelete', async (c) => {
+	await emailService.physicsDeleteOwn(c, c.req.query(), userContext.getUserId(c));
+	return c.json(result.ok());
+});
+
+app.delete('/email/trashClear', async (c) => {
+	const removed = await emailService.clearDeleted(c, userContext.getUserId(c));
+	return c.json(result.ok({ removed }));
+});
+
 app.get('/email/attList', async (c) => {
 	const attList = await attService.list(c, c.req.query(), userContext.getUserId(c));
 	return c.json(result.ok(attList));

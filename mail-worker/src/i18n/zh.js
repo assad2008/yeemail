@@ -6,6 +6,7 @@ const zh = {
 	emptyAccountId: 'accountId不能为空',
 	notEmail: '非法邮箱',
 	notExistData: '数据不存在',
+	contactEmailExist: '该邮箱已存在于通讯录',
 	draftTooLarge: '草稿内容过大',
 	draftAttachmentTooLarge: '草稿附件超过 10MB',
 	draftAttachmentEmpty: '草稿附件内容为空',

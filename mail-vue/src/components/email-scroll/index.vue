@@ -22,14 +22,19 @@
         <template v-if="selectedCount > 0">
           <span class="action-divider"></span>
           <span class="selected-pill">{{ $t('selectedCount', { count: selectedCount }) }}</span>
-          <el-tooltip v-if="showUnread && hasPerm('email:delete')" :content="$t('markAsRead')" placement="bottom" :show-after="400">
+          <el-tooltip v-if="isTrash && hasPerm('email:delete')" :content="$t('restoreSelected')" placement="bottom" :show-after="400">
+            <button type="button" class="action-btn" @click="handleRestoreSelected" :aria-label="$t('restoreSelected')">
+              <Icon icon="mdi:restore" width="18" height="18" />
+            </button>
+          </el-tooltip>
+          <el-tooltip v-if="!isTrash && showUnread && hasPerm('email:delete')" :content="$t('markAsRead')" placement="bottom" :show-after="400">
             <button type="button" class="action-btn" @click="handleRead" :aria-label="$t('markAsRead')">
               <Icon icon="fluent:mail-read-20-regular" width="18" height="18" />
             </button>
           </el-tooltip>
-          <el-tooltip v-if="hasPerm('email:delete')" :content="$t('delete')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn action-btn-danger" @click="handleDelete" :aria-label="$t('delete')">
-              <Icon icon="uiw:delete" width="15" height="15" />
+          <el-tooltip v-if="hasPerm('email:delete')" :content="isTrash ? $t('deletePermanently') : $t('delete')" placement="bottom" :show-after="400">
+            <button type="button" class="action-btn action-btn-danger" @click="handleDelete" :aria-label="isTrash ? $t('deletePermanently') : $t('delete')">
+              <Icon :icon="isTrash ? 'mdi:delete-forever-outline' : 'uiw:delete'" width="15" height="15" />
             </button>
           </el-tooltip>
         </template>
@@ -104,7 +109,7 @@
                   <el-tooltip v-if="item.statusIcon" effect="dark" :content="item.statusIcon.content">
                     <Icon :icon="item.statusIcon.icon" :style="`color: ${item.statusIcon.color}`" width="18" height="18"/>
                   </el-tooltip>
-                  <div class="del-status" v-if="item.isDel && item.status !== 6">
+                  <div class="del-status" v-if="item.isDel && item.status !== 6 && !isTrash">
                     <el-tooltip effect="dark" :content="item.isDelContent">
                       <Icon class="icon" icon="mdi:email-remove" width="18" height="18"/>
                     </el-tooltip>
@@ -160,6 +165,16 @@
                 @click.stop
               >
                 <el-tooltip
+                  v-if="isTrash && hasPerm('email:delete')"
+                  :content="$t('restore')"
+                  placement="top"
+                  :show-after="350"
+                >
+                  <button type="button" class="quick-btn" @click="restoreEmail(item.emailId)" :aria-label="$t('restore')">
+                    <Icon icon="mdi:restore" width="17" height="17" />
+                  </button>
+                </el-tooltip>
+                <el-tooltip
                   v-if="showUnread && item.unread === EmailUnreadEnum.UNREAD"
                   :content="$t('markAsRead')"
                   placement="top"
@@ -171,12 +186,12 @@
                 </el-tooltip>
                 <el-tooltip
                   v-if="canQuickDelete"
-                  :content="$t('delete')"
+                  :content="isTrash ? $t('deletePermanently') : $t('delete')"
                   placement="top"
                   :show-after="350"
                 >
-                  <button type="button" class="quick-btn quick-btn-danger" @click="rightDelete(item.emailId)" :aria-label="$t('delete')">
-                    <Icon icon="uiw:delete" width="14" height="14" />
+                  <button type="button" class="quick-btn quick-btn-danger" @click="rightDelete(item.emailId)" :aria-label="isTrash ? $t('deletePermanently') : $t('delete')">
+                    <Icon :icon="isTrash ? 'mdi:delete-forever-outline' : 'uiw:delete'" width="14" height="14" />
                   </button>
                 </el-tooltip>
               </div>
@@ -217,7 +232,7 @@
         :type="type"
       />
       <div class="empty" v-if="noLoading && emailList.length === 0 && !loading">
-        <el-empty :image-size="isMobile ? 100 : 120" :description="$t('noMessagesFound')"/>
+        <el-empty :image-size="isMobile ? 100 : 120" :description="emptyText || $t('noMessagesFound')"/>
       </div>
     </div>
 
@@ -248,6 +263,14 @@
               <div class="right-dropdown-item">
                 <Icon icon="fluent:mail-read-20-regular" width="18" height="18" />
                 <span>{{ t('markAsRead') }}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
+          <el-dropdown-item v-if="isTrash && hasPerm('email:delete')" @click="restoreEmail(rightClickEmail.emailId)">
+            <template #default>
+              <div class="right-dropdown-item">
+                <Icon icon="mdi:restore" width="17" height="17" />
+                <span>{{ t('restore') }}</span>
               </div>
             </template>
           </el-dropdown-item>
@@ -302,8 +325,8 @@
           <el-dropdown-item @click="rightDelete(rightClickEmail.emailId)">
             <template #default>
               <div class="right-dropdown-item danger-item">
-                <Icon icon="uiw:delete" width="15" height="16" />
-                <span>{{ t('delete') }}</span>
+                <Icon :icon="isTrash ? 'mdi:delete-forever-outline' : 'uiw:delete'" width="15" height="16" />
+                <span>{{ isTrash ? t('deletePermanently') : t('delete') }}</span>
               </div>
             </template>
           </el-dropdown-item>
@@ -336,6 +359,7 @@ const props = defineProps({
   starCancel: Function,
   cancelSuccess: Function,
   starSuccess: Function,
+  restore: Function,
   actionLeft: {
     type: String,
     default: '0'
@@ -379,6 +403,10 @@ const props = defineProps({
   highlightText: {
     type: String,
     default: ''
+  },
+  emptyText: {
+    type: String,
+    default: ''
   }
 })
 
@@ -415,6 +443,7 @@ const MAX_SELECT_COUNT = 95;
 const checkedEmailCount = ref(0);
 const selectedCount = computed(() => emailList.filter(item => item.checked).length);
 const isSelectMax = computed(() => checkedEmailCount.value >= MAX_SELECT_COUNT);
+const isTrash = computed(() => props.type === 'trash');
 const canQuickDelete = computed(() => props.type === 'all-email' || hasPerm('email:delete'));
 let timer = null
 
@@ -699,31 +728,49 @@ function localRead(emailIds) {
 }
 
 function rightDelete(emailId) {
-  if (props.type === 'all-email') {
-    ElMessageBox.confirm(t('delOneEmailConfirm'), {
-      confirmButtonText: t('confirm'),
-      cancelButtonText: t('cancel'),
-      type: 'warning'
-    }).then(() => {
-      props.emailDelete([emailId]).then(() => {
-        ElMessage({
-          message: t('delSuccessMsg'),
-          type: 'success',
-          plain: true
-        })
-        emailStore.deleteIds = [emailId];
-      })
-    })
-    return;
-  }
-  props.emailDelete([emailId]).then(() => {
+  const permanent = isTrash.value;
+  const remove = () => props.emailDelete([emailId]).then(() => {
     ElMessage({
-      message: t('delSuccessMsg'),
+      message: permanent ? t('deletePermanentlySuccessMsg') : t('delSuccessMsg'),
       type: 'success',
       plain: true
     })
     emailStore.deleteIds = [emailId];
   })
+
+  if (props.type === 'all-email' || permanent) {
+    ElMessageBox.confirm(permanent ? t('deletePermanentlyConfirm') : t('delOneEmailConfirm'), {
+      confirmButtonText: t('confirm'),
+      cancelButtonText: t('cancel'),
+      type: 'warning'
+    }).then(remove)
+    return;
+  }
+
+  remove()
+}
+
+function restoreEmail(emailId) {
+  restoreEmails([emailId])
+}
+
+function handleRestoreSelected() {
+  restoreEmails(getSelectedMailsIds())
+}
+
+function restoreEmails(emailIds) {
+  if (!props.restore || !emailIds?.length) return
+  props.restore(emailIds).then(() => {
+    ElMessage({
+      message: t('restoreEmailSuccessMsg'),
+      type: 'success',
+      plain: true
+    })
+    deleteEmail(emailIds)
+    // 还原后让收件箱/已发送尽快看到这封邮件。
+    emailStore.emailScroll?.refreshList?.()
+    emailStore.sendScroll?.refreshList?.()
+  }).catch(e => console.error(e))
 }
 
 function handleSearch(type, value) {
@@ -749,21 +796,28 @@ async function copyCode(code) {
 }
 
 function handleDelete() {
-  ElMessageBox.confirm(t('delEmailsConfirm'), {
+  if (props.type === 'draft') {
+    ElMessageBox.confirm(t('delEmailsConfirm'), {
+      confirmButtonText: t('confirm'),
+      cancelButtonText: t('cancel'),
+      type: 'warning'
+    }).then(() => {
+      const draftIds = getSelectedDraftsIds();
+      emit('delete-draft', draftIds);
+    })
+    return;
+  }
+
+  const permanent = isTrash.value;
+  ElMessageBox.confirm(permanent ? t('deletePermanentlySelected') : t('delEmailsConfirm'), {
     confirmButtonText: t('confirm'),
     cancelButtonText: t('cancel'),
     type: 'warning'
   }).then(() => {
-    if (props.type === 'draft') {
-      const draftIds = getSelectedDraftsIds();
-      emit('delete-draft', draftIds);
-      return;
-    }
-
     const emailIds = getSelectedMailsIds();
     props.emailDelete(emailIds).then(() => {
       ElMessage({
-        message: t('delSuccessMsg'),
+        message: permanent ? t('deletePermanentlySuccessMsg') : t('delSuccessMsg'),
         type: 'success',
         plain: true
       })

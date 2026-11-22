@@ -266,10 +266,6 @@
         </button>
       </div>
     </el-dialog>
-
-    <a v-show="settingStore.settings.projectLink" class="github" href="https://github.com/maillab/cloud-mail" target="_blank" rel="noopener">
-      <Icon icon="mingcute:github-line" width="20" height="20"/>
-    </a>
   </div>
 </template>
 
@@ -1355,7 +1351,7 @@ function submitRegister() {
   opacity: 0.8;
 }
 
-/* ---------- dialog / floating link ---------- */
+/* ---------- dialog ---------- */
 
 .bind-container {
   display: flex;
@@ -1384,29 +1380,6 @@ function submitRegister() {
     width: calc(100% - 40px) !important;
     margin-right: 20px !important;
     margin-left: 20px !important;
-  }
-}
-
-.github {
-  position: fixed;
-  right: 18px;
-  bottom: 18px;
-  z-index: 1000;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  color: var(--ym-text-soft);
-  background: var(--ym-card-bg);
-  border: 1px solid var(--ym-line);
-  box-shadow: 0 10px 24px -12px rgba(16, 24, 40, 0.35);
-  transition: color 0.18s, transform 0.18s;
-
-  &:hover {
-    color: var(--ym-primary);
-    transform: translateY(-1px);
   }
 }
 
