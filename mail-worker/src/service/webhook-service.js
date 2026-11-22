@@ -1,5 +1,7 @@
 import domainUtils from '../utils/domain-uitls';
 
+const WEBHOOK_TIMEOUT_MS = 10000;
+
 const webhookService = {
 
 	async sendEmail(c, emailRow, webhookUrl, retry = 0, webhookSecret) {
@@ -43,7 +45,8 @@ const webhookService = {
 				const res = await fetch(webhookUrl, {
 					method: 'POST',
 					headers,
-					body
+					body,
+					signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS)
 				});
 
 				if (res.ok) {

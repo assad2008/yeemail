@@ -9,7 +9,12 @@ let http = axios.create({
 
 http.interceptors.request.use(config => {
     const { lang } = useSettingStore();
-    config.headers.Authorization = `${localStorage.getItem('token')}`
+    const token = localStorage.getItem('token');
+
+    // 未登录时不要把字符串 "null" 当 Bearer token 发出去。
+    if (token) {
+        config.headers.Authorization = token
+    }
     config.headers['accept-language'] = lang
     return config
 })
@@ -77,16 +82,25 @@ http.interceptors.response.use((res) => {
     },
     (error) => {
 
-        if (error.status === 403) {
-            location.reload();
-            return;
-        }
+        const noMsg = error?.config?.noMsg;
 
-        const noMsg = error.config.noMsg;
+        // 403 不能再无条件 reload：CDN/WAF 回 403 会把页面刷成死循环。
+        if (error?.response?.status === 403) {
+            if (!noMsg) {
+                ElMessage({
+                    message: error.response?.data?.message || i18n.global.t('unauthorized'),
+                    type: 'warning',
+                    plain: true,
+                    grouping: true,
+                    repeatNum: -4,
+                })
+            }
+            return Promise.reject(error)
+        }
 
         if (noMsg) {
             return Promise.reject(error)
-        } else if (error.message.includes('Network Error')) {
+        } else if (error?.message?.includes('Network Error')) {
             ElMessage({
                 message: i18n.global.t('networkErrorMsg'),
                 type: 'error',

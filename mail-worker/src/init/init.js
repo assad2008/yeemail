@@ -4,7 +4,7 @@ import userService from '../service/user-service';
 const dbInit = {
 	async init(c) {
 
-		const secret = c.req.param('secret');
+		const secret = c.req.header('x-init-secret');
 
 		if (secret !== c.env.jwt_secret) {
 			return c.text('❌ JWT secret mismatch');
@@ -33,6 +33,7 @@ const dbInit = {
 		await this.v4_3DB(c);
 		await this.v4_4DB(c);
 		await this.v4_5DB(c);
+		await this.v4_6DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
@@ -82,6 +83,25 @@ const dbInit = {
 			} catch (e) {
 				console.warn(`sql skip:${e.message}`);
 			}
+		}
+	},
+
+	// 4.6：星标先清重再加唯一约束，避免并发收藏把同一封邮件在收件箱里显示两次
+	async v4_6DB(c) {
+		try {
+			await c.env.db.prepare(
+				`DELETE FROM star WHERE star_id NOT IN (SELECT MIN(star_id) FROM star GROUP BY user_id, email_id)`
+			).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+
+		try {
+			await c.env.db.prepare(
+				`CREATE UNIQUE INDEX IF NOT EXISTS idx_star_user_email_unique ON star(user_id, email_id)`
+			).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
 		}
 	},
 

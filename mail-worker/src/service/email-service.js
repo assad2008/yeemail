@@ -1093,7 +1093,7 @@ const emailService = {
 		//如果是回复邮件
 		if (sendType === 'reply') {
 
-			emailRow = await this.selectById(c, emailId);
+			emailRow = await this.selectById(c, emailId, userId);
 
 			if (!emailRow) {
 				throw new BizError(t('notExistEmailReply'));
@@ -1197,7 +1197,9 @@ const emailService = {
 		for (const receiveEmail of recipientGroups) {
 			const emailResult = await this.saveSentEmail(c, { ...saveParams, receiveEmail });
 			const inboxAddresses = [...receiveEmail, ...sendParams.ccEmail, ...sendParams.bccEmail];
-			const emailRowList = await this.HandleOnSiteEmail(c, inboxAddresses, emailResult, emailResult.attList);
+			// 收件人的副本要连内嵌图一起复制，保证图片引用计数和发件人副本相互独立。
+			const inboxAttList = await attService.selectAllByEmailIds(c, [emailResult.emailId]);
+			const emailRowList = await this.HandleOnSiteEmail(c, inboxAddresses, emailResult, inboxAttList);
 			await this.forwardOnSiteEmail(c, emailRowList, { sendParams: { ...sendParams, receiveEmail } });
 			yield { emails: [emailResult] };
 		}
@@ -1775,11 +1777,18 @@ const emailService = {
 		return document.toString();
 	},
 
-	selectById(c, emailId) {
-		return orm(c).select().from(email).where(
-			and(eq(email.emailId, emailId),
-				eq(email.isDel, isDel.NORMAL)))
-			.get();
+	// 回复邮件必须限定在当前用户名下，否则可凭他人 emailId 拿到 messageId/threadKey。
+	selectById(c, emailId, userId) {
+		const conditions = [
+			eq(email.emailId, emailId),
+			eq(email.isDel, isDel.NORMAL)
+		];
+
+		if (userId !== undefined && userId !== null) {
+			conditions.push(eq(email.userId, userId));
+		}
+
+		return orm(c).select().from(email).where(and(...conditions)).get();
 	},
 
 	async latest(c, params, userId) {

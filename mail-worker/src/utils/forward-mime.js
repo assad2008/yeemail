@@ -1,5 +1,10 @@
+// 信头值一律去掉 CR/LF，防止通过显示名 / Message-ID / Content-Type 注入额外信头。
+function sanitizeHeaderValue(value) {
+	return String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
+}
+
 function encodeMimeWord(value = '') {
-	const text = String(value).replace(/[\r\n]+/g, ' ');
+	const text = sanitizeHeaderValue(value);
 	if (!text || /^[\x20-\x7E]*$/.test(text)) {
 		return text;
 	}
@@ -24,15 +29,18 @@ function formatMailbox(address, name) {
 	if (!address) {
 		return '';
 	}
-	if (!name || name === address) {
+
+	const safeName = sanitizeHeaderValue(name);
+
+	if (!safeName || safeName === address) {
 		return address;
 	}
-	const encoded = encodeMimeWord(name);
+	const encoded = encodeMimeWord(safeName);
 	if (encoded.startsWith('=?')) {
 		return `${encoded} <${address}>`;
 	}
-	if (/[()<>[\]:;@\\,"]/.test(name)) {
-		return `"${name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}" <${address}>`;
+	if (/[()<>[\]:;@\\,"]/.test(safeName)) {
+		return `"${safeName.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}" <${address}>`;
 	}
 	return `${encoded} <${address}>`;
 }
@@ -48,7 +56,7 @@ function toBase64Body(content) {
 
 function mimePart(contentType, body, extraHeaders = []) {
 	return [
-		`Content-Type: ${contentType}`,
+		`Content-Type: ${sanitizeHeaderValue(contentType) || 'application/octet-stream'}`,
 		'Content-Transfer-Encoding: base64',
 		...extraHeaders,
 		'',
@@ -57,10 +65,12 @@ function mimePart(contentType, body, extraHeaders = []) {
 }
 
 function filenameParam(filename = 'file') {
-	if (/^[\x20-\x7E]*$/.test(filename) && !/["\\]/.test(filename)) {
-		return `filename="${filename}"`;
+	const safeName = sanitizeHeaderValue(filename) || 'file';
+
+	if (/^[\x20-\x7E]*$/.test(safeName) && !/["\\]/.test(safeName)) {
+		return `filename="${safeName}"`;
 	}
-	return `filename*=UTF-8''${encodeURIComponent(filename)}`;
+	return `filename*=UTF-8''${encodeURIComponent(safeName)}`;
 }
 
 const forwardMime = {
@@ -77,7 +87,9 @@ const forwardMime = {
 			'MIME-Version: 1.0'
 		];
 		if (params.sendType === 'reply' && params.messageId) {
-			headers.push(`In-Reply-To: ${params.messageId}`, `References: ${params.messageId}`);
+			// Message-ID 来自被回复邮件的原始信头，必须去换行后再写入。
+			const messageId = sanitizeHeaderValue(params.messageId);
+			headers.push(`In-Reply-To: ${messageId}`, `References: ${messageId}`);
 		}
 
 		const alt = `alt_${crypto.randomUUID().replace(/-/g, '')}`;
@@ -104,9 +116,10 @@ const forwardMime = {
 			alternative.replace(/\r\n$/, '')
 		];
 		for (const attachment of attachments) {
-			const extra = [`Content-Disposition: ${attachment.disposition || 'attachment'}; ${filenameParam(attachment.filename)}`];
+			const disposition = sanitizeHeaderValue(attachment.disposition) || 'attachment';
+			const extra = [`Content-Disposition: ${disposition}; ${filenameParam(attachment.filename)}`];
 			if (attachment.contentId) {
-				extra.push(`Content-ID: <${attachment.contentId}>`);
+				extra.push(`Content-ID: <${sanitizeHeaderValue(attachment.contentId)}>`);
 			}
 			parts.push(`--${mixed}`, mimePart(attachment.type || 'application/octet-stream', attachment.content, extra));
 		}

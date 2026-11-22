@@ -19,10 +19,20 @@ function t(key, values) {
 }
 
 export function getUndoSeconds() {
-    const value = Number(localStorage.getItem(UNDO_KEY))
+    // 未设置时 localStorage.getItem 返回 null，Number(null) === 0，
+    // 直接转数字会把默认值 8 秒吃掉，等于没有撤销窗口。
+    const raw = localStorage.getItem(UNDO_KEY)
+
+    if (raw === null || raw === '') {
+        return DEFAULT_UNDO_SECONDS
+    }
+
+    const value = Number(raw)
+
     if (!Number.isFinite(value) || value < 0) {
         return DEFAULT_UNDO_SECONDS
     }
+
     return Math.min(value, 30)
 }
 

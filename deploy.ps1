@@ -29,7 +29,7 @@
     跳过部署后的线上验证。
 
 .PARAMETER InitSecret
-    部署成功后调用 /api/init/<jwt_secret> 执行幂等数据库迁移（新增列/表）。
+    部署成功后带 x-init-secret 头调用 /api/init 执行幂等数据库迁移（新增列/表/索引）。
     不传则跳过；包含 schema 变更的版本必须补一次，否则列表/收信会因缺列报错。
 
 .EXAMPLE
@@ -122,13 +122,24 @@ function Get-HttpStatus {
 
 # 读取页面正文
 function Get-HttpBody {
-    param([string]$Url, [int]$TimeoutSeconds = 30)
+    param([string]$Url, [int]$TimeoutSeconds = 30, [string[]]$Headers = @())
 
     if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-        return (& curl.exe -s -L --max-time $TimeoutSeconds $Url 2>$null) -join "`n"
+        $headerArgs = @()
+        foreach ($header in $Headers) {
+            $headerArgs += @('-H', $header)
+        }
+        return (& curl.exe -s -L @headerArgs --max-time $TimeoutSeconds $Url 2>$null) -join "`n"
     }
     try {
-        return (Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSeconds).Content
+        $requestHeaders = @{}
+        foreach ($header in $Headers) {
+            $index = $header.IndexOf(':')
+            if ($index -gt 0) {
+                $requestHeaders[$header.Substring(0, $index).Trim()] = $header.Substring($index + 1).Trim()
+            }
+        }
+        return (Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSeconds -Headers $requestHeaders).Content
     } catch {
         return ''
     }
@@ -298,8 +309,8 @@ try {
             Write-Warn '没有可用域名，跳过数据库初始化'
         } else {
             Write-Step '数据库初始化'
-            $initUrl = "$targetUrl/api/init/$([uri]::EscapeDataString($InitSecret))"
-            $initBody = (Get-HttpBody -Url $initUrl -TimeoutSeconds 90).Trim()
+            $initUrl = "$targetUrl/api/init"
+            $initBody = (Get-HttpBody -Url $initUrl -TimeoutSeconds 90 -Headers @("x-init-secret: $InitSecret")).Trim()
             if ($initBody -eq 'success') {
                 Write-Ok '数据库迁移完成'
             } else {
@@ -307,7 +318,7 @@ try {
             }
         }
     } else {
-        Write-Warn '未提供 -InitSecret；若本次包含 schema 变更，请手动调用 /api/init/<jwt_secret>'
+        Write-Warn '未提供 -InitSecret；若本次包含 schema 变更，请带 x-init-secret 头手动调用 /api/init'
     }
 
     if ($SkipVerify) {

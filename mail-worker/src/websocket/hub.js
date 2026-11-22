@@ -1,5 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 
+// 与 connect.js 保持一致：鉴权类关闭码，前端收到后停止重连。
+const CLOSE_UNAUTHORIZED = 4401;
+
 // 每个用户一个实例（按 userId 命名），全部邮件共用 ALL_EMAIL_HUB。
 // 使用 Hibernation WebSocket：空闲可休眠，连接仍保持。
 export class MailHub extends DurableObject {
@@ -43,6 +46,17 @@ export class MailHub extends DurableObject {
 			}
 		} catch {
 			// ignore malformed client frames
+		}
+	}
+
+	// 主动断开本 hub 的所有连接：登出/封禁/改权后调用，避免失效会话继续收推送。
+	async closeAll() {
+		for (const socket of this.ctx.getWebSockets()) {
+			try {
+				socket.close(CLOSE_UNAUTHORIZED, 'Unauthorized');
+			} catch {
+				// ignore
+			}
 		}
 	}
 

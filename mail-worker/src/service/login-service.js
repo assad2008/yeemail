@@ -19,6 +19,7 @@ import dayjs from 'dayjs';
 import { toUtc } from '../utils/date-uitil';
 import { t } from '../i18n/i18n.js';
 import verifyRecordService from './verify-record-service';
+import { closeUserSessions } from '../websocket/notify';
 
 const loginService = {
 
@@ -255,6 +256,17 @@ const loginService = {
 			throw new BizError(t('IncorrectPwd'));
 		}
 
+		// 旧版单次 SHA-256 在登录成功后平滑升级为 PBKDF2，无需用户改密。
+		// 升级失败不影响本次登录，下次登录会再次尝试。
+		if (!noVerifyPwd && cryptoUtils.needsRehash(userRow.password)) {
+			try {
+				const { salt, hash } = await cryptoUtils.hashPassword(password);
+				await userService.updatePassword(c, userRow.userId, hash, salt);
+			} catch (e) {
+				console.error('密码哈希升级失败', e);
+			}
+		}
+
 		const uuid = uuidv4();
 		const jwt = await JwtUtils.generateToken(c,{ userId: userRow.userId, token: uuid, gen: constant.AUTH_GEN });
 
@@ -288,8 +300,23 @@ const loginService = {
 
 	async logout(c, userId) {
 		const token = await userContext.getToken(c);
+
+		// 登出即断开实时连接，避免失效会话还能收到新邮件推送。
+		await closeUserSessions(c.env, userId).catch(() => {});
+
 		const authInfo = await c.env.kv.get(KvConst.AUTH_INFO + userId, { type: 'json' });
+
+		if (!authInfo || !Array.isArray(authInfo.tokens)) {
+			return;
+		}
+
 		const index = authInfo.tokens.findIndex(item => item === token);
+
+		// 找不到 token 时不能 splice(-1, 1)，否则会误踢掉最后一台已登录设备。
+		if (index < 0) {
+			return;
+		}
+
 		authInfo.tokens.splice(index, 1);
 		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
 	}

@@ -79,17 +79,30 @@ const s3Service = {
 	async getObj(c, key) {
 		const client = await this.client(c);
 		const { bucket } = await settingService.query(c);
-		const result = await client.send(new GetObjectCommand({
-			Bucket: bucket,
-			Key: key
-		}));
 
-		return new Response(result.Body, {
-			headers: publicFileHeaders({
-				contentType: result.ContentType,
-				contentDisposition: result.ContentDisposition
-			})
-		});
+		try {
+			const result = await client.send(new GetObjectCommand({
+				Bucket: bucket,
+				Key: key
+			}));
+
+			return new Response(result.Body, {
+				headers: publicFileHeaders({
+					contentType: result.ContentType,
+					contentDisposition: result.ContentDisposition
+				})
+			});
+		} catch (e) {
+			// 对象不存在与 R2/KV 保持一致，返回 null 交给调用方出 404，而不是 500。
+			const status = e?.$metadata?.httpStatusCode;
+			const code = e?.name || e?.Code || e?.code;
+
+			if (status === 404 || code === 'NoSuchKey' || code === 'NotFound') {
+				return null;
+			}
+
+			throw e;
+		}
 	},
 
 

@@ -13,9 +13,17 @@ import proxyService from './proxy-service';
 import { ATT_CACHE_CONTROL, isDangerousAttType, isSafeInlineAtt } from '../utils/att-headers';
 import BizError from '../error/biz-error';
 import { t } from '../i18n/i18n';
+import { chunkForBind } from '../lib/d1-limit';
 
 const MAX_RESOLVE_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_RESOLVE_TOTAL_BYTES = 25 * 1024 * 1024;
+
+// removeAttByField 的字段名 → Drizzle 列，避免把字段名拼进 SQL。
+const ATT_FIELD_COLUMNS = {
+	user_id: att.userId,
+	email_id: att.emailId,
+	account_id: att.accountId
+};
 
 // 客户端只允许引用内容寻址的附件对象（attachments/<hash>[.ext]）。
 // 必须挡住 raw/<id>.eml（原始邮件）、KV 业务键（setting:、auth-uid:、public_key:）与路径穿越。
@@ -309,42 +317,77 @@ const attService = {
 			.all();
 	},
 
+	// 站内投递时连内嵌图（EMBED）一起复制，否则发件人删信会连带删掉图片对象，收件人破图。
+	selectAllByEmailIds(c, emailIds) {
+		const ids = (Array.isArray(emailIds) ? emailIds : [])
+			.map(Number)
+			.filter(id => Number.isInteger(id) && id > 0);
+
+		if (ids.length === 0) {
+			return [];
+		}
+
+		return orm(c).select().from(att).where(inArray(att.emailId, ids)).all();
+	},
+
 	async removeAttByField(c, fieldName, fieldValues) {
 
-		const sqlList = [];
+		const column = ATT_FIELD_COLUMNS[fieldName];
+		const values = (Array.isArray(fieldValues) ? fieldValues : [])
+			.map(Number)
+			.filter(value => Number.isInteger(value) && value > 0);
 
-		fieldValues.forEach(value => {
+		if (!column || values.length === 0) {
+			return;
+		}
 
-			sqlList.push(
+		// 先收集这批记录引用的 key（去重），再删记录；同一邮件挂两份相同附件也能正确回收。
+		const affectedKeys = new Set();
 
-				c.env.db.prepare(
-					`SELECT a.key, a.att_id
-						FROM attachments a
-							   JOIN (SELECT key
-									 FROM attachments
-									 GROUP BY key
-									 HAVING COUNT (*) = 1) t
-									ON a.key = t.key
-						WHERE a.${fieldName} = ?;`
-					).bind(value)
-			)
+		for (const chunk of chunkForBind(values, 1)) {
+			const rows = await orm(c).select({ key: att.key }).from(att)
+				.where(inArray(column, chunk))
+				.all();
 
-			sqlList.push(c.env.db.prepare(`DELETE FROM attachments WHERE ${fieldName} = ?`).bind(value))
+			for (const row of rows) {
+				if (row.key) {
+					affectedKeys.add(row.key);
+				}
+			}
 
-		});
+			await orm(c).delete(att).where(inArray(column, chunk)).run();
+		}
 
-		const attListResult = await c.env.db.batch(sqlList);
+		if (affectedKeys.size === 0) {
+			return;
+		}
 
-		const delKeyList = attListResult.flatMap(r => r.results ? r.results.map(row => row.key) : []);
+		// 记录删完再看：仍被其它行引用的 key 不能删对象存储，否则会把别人的附件删坏。
+		const stillReferenced = new Set();
 
-		if (delKeyList.length > 0) {
-			try {
-				await this.batchDelete(c, delKeyList);
-			} catch (e) {
-				console.error('删除附件文件失败：', e);
+		for (const chunk of chunkForBind([...affectedKeys], 1)) {
+			const rows = await orm(c).select({ key: att.key }).from(att)
+				.where(inArray(att.key, chunk))
+				.all();
+
+			for (const row of rows) {
+				if (row.key) {
+					stillReferenced.add(row.key);
+				}
 			}
 		}
 
+		const orphanKeys = [...affectedKeys].filter(key => !stillReferenced.has(key));
+
+		if (orphanKeys.length === 0) {
+			return;
+		}
+
+		try {
+			await this.batchDelete(c, orphanKeys);
+		} catch (e) {
+			console.error('删除附件文件失败：', e);
+		}
 	},
 
 	async batchDelete(c, keys) {

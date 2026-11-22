@@ -30,7 +30,8 @@ const starService = {
 			return
 		}
 
-		await orm(c).insert(star).values({ userId, emailId }).run();
+		// 并发收藏由唯一索引兜底，冲突时按“已收藏”处理而不是 500。
+		await orm(c).insert(star).values({ userId, emailId }).onConflictDoNothing().run();
 	},
 
 	async cancel(c, params, userId) {

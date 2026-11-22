@@ -43,3 +43,37 @@ export function notifyMailWsFromContext(c, emailRow) {
 	}
 	notifyMailWs(c.env, ctx, emailRow);
 }
+
+// 主动断开某个用户的实时连接（登出/封禁/改权/删号后调用）。
+export async function closeUserSockets(env, userId) {
+	if (!env?.ws || !userId) {
+		return;
+	}
+
+	try {
+		await env.ws.getByName(String(userId)).closeAll();
+	} catch (e) {
+		console.error('ws close user failed', e);
+	}
+}
+
+// 全部邮件 hub 是共享的，无法按用户区分；权限变更时整体断开，客户端重连会重新鉴权。
+export async function closeAllEmailSockets(env) {
+	if (!env?.ws) {
+		return;
+	}
+
+	try {
+		await env.ws.getByName(ALL_EMAIL_HUB).closeAll();
+	} catch (e) {
+		console.error('ws close all-email failed', e);
+	}
+}
+
+// 会话失效时统一处理：个人收件箱 + 全部邮件通道都断开。
+export async function closeUserSessions(env, userId) {
+	await Promise.all([
+		closeUserSockets(env, userId),
+		closeAllEmailSockets(env)
+	]);
+}

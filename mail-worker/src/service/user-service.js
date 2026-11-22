@@ -27,6 +27,7 @@ import contact from '../entity/contact';
 import { chunkForBind } from '../lib/d1-limit';
 import signatureUtils from '../utils/signature-utils';
 import userContext from '../security/user-context';
+import { closeUserSessions } from '../websocket/notify';
 
 // 用户列表不下发口令哈希与盐。
 const userListColumns = Object.fromEntries(
@@ -134,10 +135,12 @@ const userService = {
 		if (syncDelete === settingConst.syncDelete.OPEN) {
 			await this.physicsDelete(c, { userIds: String(userId) });
 			await c.env.kv.delete(kvConst.AUTH_INFO + userId)
+			await closeUserSessions(c.env, userId);
 			return;
 		}
 		await orm(c).update(user).set({ isDel: isDel.DELETE }).where(eq(user.userId, userId)).run();
 		await c.env.kv.delete(kvConst.AUTH_INFO + userId)
+		await closeUserSessions(c.env, userId);
 	},
 
 	async physicsDelete(c, params) {
@@ -167,6 +170,7 @@ const userService = {
 		// 清掉登录态，否则已删除用户的 JWT 还能用到 30 天过期。
 		for (const userId of userIds) {
 			await c.env.kv.delete(KvConst.AUTH_INFO + userId);
+			await closeUserSessions(c.env, userId);
 		}
 
 		await orm(c).delete(user).where(inArray(user.userId, userIds)).run();
@@ -348,6 +352,7 @@ const userService = {
 		await this.assertAdminTargetAllowed(c, userId);
 		await this.resetPassword(c, { password }, userId);
 		await c.env.kv.delete(KvConst.AUTH_INFO + userId);
+		await closeUserSessions(c.env, userId);
 	},
 
 	async setStatus(c, params) {
@@ -364,6 +369,7 @@ const userService = {
 
 		if (status === userConst.status.BAN) {
 			await c.env.kv.delete(KvConst.AUTH_INFO + userId);
+			await closeUserSessions(c.env, userId);
 		}
 	},
 
@@ -385,6 +391,8 @@ const userService = {
 			.where(eq(user.userId, userId))
 			.run();
 
+		// 权限变了，实时连接上的旧权限不能继续生效。
+		await closeUserSessions(c.env, userId);
 	},
 
 	async incrUserSendCount(c, quantity, userId) {
@@ -430,6 +438,11 @@ const userService = {
 			email,
 			name: emailUtils.getName(email)
 		});
+	},
+
+	// 登录成功时把旧哈希升级为 PBKDF2。
+	async updatePassword(c, userId, hash, salt) {
+		await orm(c).update(user).set({ password: hash, salt }).where(eq(user.userId, userId)).run();
 	},
 
 	async add(c, params) {
@@ -497,6 +510,11 @@ const userService = {
 			.where(eq(user.userId, userId))
 			.run();
 		const userRow = await this.selectById(c, userId);
+
+		if (!userRow) {
+			throw new BizError(t('notExistUser'));
+		}
+
 		await accountService.restoreByEmail(c, userRow.email);
 
 		if (type) {

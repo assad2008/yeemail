@@ -161,6 +161,14 @@ const accountService = {
 		const user = await userService.selectById(c, userId);
 		const accountRow = await this.selectById(c, accountId);
 
+		if (!user) {
+			throw new BizError(t('authExpired'), 401);
+		}
+
+		if (!accountRow) {
+			throw new BizError(t('notExistData'));
+		}
+
 		if (accountRow.email === user.email) {
 			throw new BizError(t('delMyAccount'));
 		}
@@ -278,7 +286,7 @@ const accountService = {
 		let a = null
 		const { accountId } = params;
 		const accountRow = await this.selectById(c, accountId);
-		if (accountRow.userId !== userId) {
+		if (!accountRow || Number(accountRow.userId) !== Number(userId)) {
 			return;
 		}
 		await orm(c).update(account).set({ allReceive: accountConst.allReceive.CLOSE }).where(eq(account.userId, userId)).run();
