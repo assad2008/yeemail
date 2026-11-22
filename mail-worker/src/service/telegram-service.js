@@ -7,12 +7,16 @@ import timezone from 'dayjs/plugin/timezone';
 dayjs.extend(utc);
 dayjs.extend(timezone);
 import { eq } from 'drizzle-orm';
+import { isDel } from '../const/entity-const';
 import jwtUtils from '../utils/jwt-utils';
 import emailMsgTemplate from '../template/email-msg';
 import emailTextTemplate from '../template/email-text';
 import emailHtmlTemplate from '../template/email-html';
 import domainUtils from "../utils/domain-uitls";
 import proxyService from './proxy-service';
+
+// 预览链接不再永久有效：30 天后即使 token 泄露也打不开。
+const TG_PREVIEW_TTL = 30 * 24 * 60 * 60;
 
 const telegramService = {
 
@@ -27,6 +31,10 @@ const telegramService = {
 		}
 
 		const emailRow = await orm(c).select().from(email).where(eq(email.emailId, result.emailId)).get();
+
+		if (emailRow && Number(emailRow.isDel) === isDel.DELETE) {
+			return emailTextTemplate('The email does not exist')
+		}
 
 		if (emailRow) {
 
@@ -50,7 +58,7 @@ const telegramService = {
 
 		const tgChatIds = tgChatId.split(',');
 
-		const jwtToken = await jwtUtils.generateToken(c, { emailId: email.emailId })
+		const jwtToken = await jwtUtils.generateToken(c, { emailId: email.emailId }, TG_PREVIEW_TTL)
 
 		const webAppUrl = customDomain ? `${domainUtils.toOssDomain(customDomain)}/api/telegram/getEmail/${jwtToken}` : 'https://www.cloudflare.com/404'
 		const inlineKeyboard = [

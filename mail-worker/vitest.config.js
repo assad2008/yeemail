@@ -1,11 +1,10 @@
-import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config';
+import { defineConfig } from 'vitest/config';
 
-export default defineWorkersConfig({
+// 目前只有纯函数单测，用 Node 环境即可；
+// 将来要跑 Worker 集成测试时，再单独加一份去掉 assets/build 的测试用 wrangler 配置。
+export default defineConfig({
 	test: {
-		poolOptions: {
-			workers: {
-				wrangler: { configPath: './wrangler.jsonc' },
-			},
-		},
+		include: ['test/**/*.spec.js'],
+		environment: 'node',
 	},
 });

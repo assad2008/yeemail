@@ -46,6 +46,13 @@ const starService = {
 		let { emailId, size, full } = params;
 		emailId = Number(emailId) || 0;
 		size = Number(size);
+		// LIMIT -1 / NULL 会退化成“返回全部”，这里统一钳到 1..50。
+		if (!Number.isInteger(size) || size <= 0) {
+			size = 20;
+		}
+		if (size > 50) {
+			size = 50;
+		}
 		full = Number(full) === 1;
 		const columns = full ? emailListColumns : emailBriefColumns;
 

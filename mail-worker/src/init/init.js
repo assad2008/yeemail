@@ -32,6 +32,7 @@ const dbInit = {
 		await this.v4_2DB(c);
 		await this.v4_3DB(c);
 		await this.v4_4DB(c);
+		await this.v4_5DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
@@ -64,6 +65,23 @@ const dbInit = {
 			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN logo TEXT NOT NULL DEFAULT ''`).run();
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 4.5：补齐附件清理、验证记录与 Resend 回写依赖的索引（逐条执行，单条失败不影响其余）
+	async v4_5DB(c) {
+		for (const sql of [
+			`CREATE INDEX IF NOT EXISTS idx_attachments_key ON attachments(key)`,
+			`CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id)`,
+			`CREATE INDEX IF NOT EXISTS idx_attachments_account ON attachments(account_id)`,
+			`CREATE INDEX IF NOT EXISTS idx_verify_record_ip_type ON verify_record(ip, type)`,
+			`CREATE INDEX IF NOT EXISTS idx_email_resend_email_id ON email(resend_email_id)`
+		]) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (e) {
+				console.warn(`sql skip:${e.message}`);
+			}
 		}
 	},
 

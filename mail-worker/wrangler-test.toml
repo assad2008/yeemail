@@ -52,7 +52,8 @@ orm_log = false			# SQL logging
 domain = ["example.com"]				# Mail domains; multiple allowed, e.g. ["example1.com","example2.com"]
 admin = "admin@example.com"				# Admin email, e.g. admin@example.com
 password = ""					# Admin password; used on init if the admin user does not exist
-jwt_secret = "b7f29a1d-18e2-4d3b-941f-f6b2c97c02fd"			# JWT secret; any random string
+# jwt_secret: 不要再写进配置文件。部署前执行
+#   wrangler secret put jwt_secret --config wrangler-test.toml
 
 [build]
 command = "pnpm --prefix ../mail-vue install && pnpm --prefix ../mail-vue run build"

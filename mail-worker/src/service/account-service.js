@@ -120,6 +120,11 @@ const accountService = {
 		size = Number(size);
 		lastSort = Number(lastSort);
 
+		// LIMIT -1 / NULL 会退化成“返回全部”，统一钳到 1..30。
+		if (!Number.isInteger(size) || size <= 0) {
+			size = 20;
+		}
+
 		if (size > 30) {
 			size = 30;
 		}
@@ -241,8 +246,16 @@ const accountService = {
 		num = Number(num)
 		size = Number(size)
 
+		if (!Number.isInteger(size) || size <= 0) {
+			size = 20;
+		}
+
 		if (size > 30) {
 			size = 30;
+		}
+
+		if (!Number.isInteger(num) || num <= 0) {
+			num = 1;
 		}
 
 		num = (num - 1) * size;

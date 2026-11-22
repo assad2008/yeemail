@@ -46,6 +46,17 @@ const publicService = {
 		size = Number(size);
 		num = Number(num);
 
+		// SQLite 的 LIMIT -1 / NULL 等于不限制，必须钳位，否则一次能拖走全表。
+		if (!Number.isInteger(size) || size <= 0) {
+			size = 20;
+		}
+		if (size > 50) {
+			size = 50;
+		}
+		if (!Number.isInteger(num) || num <= 0) {
+			num = 1;
+		}
+
 		num = (num - 1) * size;
 
 		let conditions = []

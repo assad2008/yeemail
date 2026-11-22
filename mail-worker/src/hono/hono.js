@@ -9,10 +9,12 @@ app.use('*', cors());
 app.onError((err, c) => {
 	if (err.name === 'BizError') {
 		console.log(err.message);
-	} else {
-		console.error(err);
+		return c.json(result.fail(err.message, err.code));
 	}
 
+	console.error(err);
+
+	// 部署/绑定类错误保留原文，便于按文档排障。
 	if (err.message === `Cannot read properties of undefined (reading 'get')`) {
 		return c.json(result.fail('KV数据库未绑定<br/>KV database not bound',502));
 	}
@@ -29,7 +31,8 @@ app.onError((err, c) => {
 		return c.json(result.fail('请按照文档更新数据库<br/>Please update the database as documented',502));
 	}
 
-	return c.json(result.fail(err.message, err.code));
+	// 未预期异常不再原样回吐：SQL 片段/堆栈会泄露内部结构，详细内容只进日志。
+	return c.json(result.fail('服务器内部错误<br/>Internal Server Error', 500));
 });
 
 export default app;

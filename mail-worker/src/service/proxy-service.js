@@ -19,6 +19,8 @@ const PROXY_IMAGE_EXTENSIONS = new Map([
 const PROXY_IP_PLACEHOLDER = '192.0.2.1';
 const PROXY_LINK_TTL = 3600;
 const PROXY_MAX_REDIRECTS = 5;
+const PROXY_TIMEOUT_MS = 10 * 1000;
+const PROXY_MAX_BYTES = 10 * 1024 * 1024;
 const PROXY_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const encoder = new TextEncoder();
 
@@ -83,6 +85,8 @@ const proxyService = {
 
 			const requestOptions = {
 				redirect: 'manual',
+				// 上游慢响应不能把 Worker 拖到 subrequest 超时。
+				signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
 				// 使用文档保留地址覆盖可修改的访客 IP 头。
 				headers: {
 					'X-Real-IP': PROXY_IP_PLACEHOLDER,
@@ -139,13 +143,34 @@ const proxyService = {
 			let body = res.body;
 			const length = res.headers.get('Content-Length');
 			const encoding = res.headers.get('Content-Encoding')?.toLowerCase();
+			const fixedLength = !!length && /^\d+$/.test(length) && Number.isSafeInteger(Number(length))
+				&& (!encoding || encoding === 'identity');
+
+			// 声明长度超限直接拒绝，避免白拉一遍。
+			if (fixedLength && Number(length) > PROXY_MAX_BYTES) {
+				await body.cancel();
+				return new Response(null, { status: 413 });
+			}
 
 			// Workers 从固定长度流生成 Content-Length。压缩响应的上游长度可能与解码后的内容不同。
-			if (length && /^\d+$/.test(length) && Number.isSafeInteger(Number(length)) && (!encoding || encoding === 'identity')) {
+			if (fixedLength) {
 				const { readable, writable } = new FixedLengthStream(Number(length));
 				// 传输错误会通过 readable 传给客户端。
 				body.pipeTo(writable).catch(() => {});
 				body = readable;
+			} else {
+				// 长度未知或是压缩响应：边传边计数，超过上限立即中断。
+				let received = 0;
+				body = body.pipeThrough(new TransformStream({
+					transform(chunk, controller) {
+						received += chunk.byteLength;
+						if (received > PROXY_MAX_BYTES) {
+							controller.error(new Error('proxy response too large'));
+							return;
+						}
+						controller.enqueue(chunk);
+					}
+				}));
 			}
 
 			return new Response(body, { status: res.status, headers });

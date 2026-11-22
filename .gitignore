@@ -27,3 +27,4 @@ mail-vue/dist
 .venv
 git-tools.js
 docs
+.dev.vars
