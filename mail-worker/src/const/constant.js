@@ -7,6 +7,7 @@ const constant = {
 	AUTH_GEN: 1,
 	ATTACHMENT_PREFIX: 'attachments/',
 	BACKGROUND_PREFIX: 'static/background/',
+	LOGO_PREFIX: 'static/logo/',
 	ADMIN_ROLE: {
 		name: 'admin',
 		sendCount: 0,

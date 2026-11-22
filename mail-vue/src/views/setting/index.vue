@@ -1,239 +1,301 @@
 <template>
   <div class="settings-page">
     <el-scrollbar height="100%">
-      <div class="box">
-        <section class="setting-card">
-          <div class="card-title">{{ $t('profile') }}</div>
-          <div class="card-rows">
-            <div class="setting-row">
-              <div class="row-label">{{ $t('username') }}</div>
-              <div class="row-value">
-                <div v-if="setNameShow" class="edit-name-input">
-                  <el-input v-model="accountName" size="default" @keyup.enter="setName" />
-                  <el-button type="primary" size="small" @click="setName">{{ $t('save') }}</el-button>
-                  <el-button size="small" @click="setNameShow = false">{{ $t('cancel') }}</el-button>
-                </div>
-                <div v-else class="user-name">
-                  <span class="name-text">{{ userStore.user.name }}</span>
-                  <button type="button" class="link-btn" @click="showSetName">{{ $t('change') }}</button>
-                </div>
-              </div>
+      <div class="settings-body">
+        <div class="settings-grid">
+          <section class="setting-card">
+            <div class="card-head">
+              <span class="card-icon"><Icon icon="mynaui:user" width="18" height="18" /></span>
+              <h3 class="card-title">{{ $t('profile') }}</h3>
             </div>
 
-            <div class="setting-row">
-              <div class="row-label">{{ $t('emailAccount') }}</div>
-              <div class="row-value">
-                <button type="button" class="email-copy-btn" :title="$t('copyAddress')" @click="copyEmail">
+            <div class="account-summary">
+              <span class="account-avatar">{{ accountInitial }}</span>
+              <div class="account-meta">
+                <div class="account-name-row">
+                  <template v-if="setNameShow">
+                    <el-input
+                      v-model="accountName"
+                      class="account-name-input"
+                      size="small"
+                      @keyup.enter="setName"
+                    />
+                    <el-button type="primary" size="small" @click="setName">{{ $t('save') }}</el-button>
+                    <el-button size="small" @click="setNameShow = false">{{ $t('cancel') }}</el-button>
+                  </template>
+                  <template v-else>
+                    <span class="account-name">{{ userStore.user.name || userStore.user.email }}</span>
+                    <button type="button" class="text-btn" @click="showSetName">{{ $t('change') }}</button>
+                  </template>
+                </div>
+                <button type="button" class="account-email" :title="$t('copyAddress')" @click="copyEmail">
                   <span>{{ userStore.user.email }}</span>
+                  <svg class="copy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="12" height="12" rx="2.5" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
                 </button>
               </div>
             </div>
 
-            <div class="setting-row">
-              <div class="row-label">{{ $t('password') }}</div>
-              <div class="row-value">
-                <el-button type="primary" plain @click="pwdShow = true">{{ $t('changePwdBtn') }}</el-button>
+            <div class="card-rows">
+              <div class="setting-row">
+                <div class="row-label">
+                  <span class="row-title">{{ $t('accountRole') }}</span>
+                </div>
+                <div class="row-value">
+                  <el-tag size="small" effect="plain" round>{{ userStore.user.role?.name || '-' }}</el-tag>
+                </div>
               </div>
-            </div>
-          </div>
-        </section>
 
-        <section class="setting-card">
-          <div class="card-title">{{ $t('themeStyle') }} &amp; {{ $t('language') }}</div>
-          <div class="card-rows">
-            <div class="setting-row">
-              <div class="row-label">{{ $t('preferredLanguage') }}</div>
-              <div class="row-value">
-                <el-select
-                  :model-value="langSelect"
-                  class="language-select"
-                  placeholder="Select"
-                  @change="changeLang"
-                >
-                  <el-option label="中文" value="zh" @pointerdown.prevent.stop="changeLang('zh')"/>
-                  <el-option label="English" value="en" @pointerdown.prevent.stop="changeLang('en')"/>
-                </el-select>
-              </div>
-            </div>
-
-            <div class="setting-row row-align-top">
-              <div class="row-label" id="theme-label">{{ $t('themeStyle') }}</div>
-              <div class="row-value">
-                <ThemeSelector />
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <div class="row-label">{{ $t('noticeTitle') }}</div>
-              <div class="row-value">
-                <el-button @click="uiStore.showNotice()">{{ $t('viewNotice') }}</el-button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="setting-card">
-          <div class="card-title">{{ $t('signature') }} &amp; {{ $t('desktopNotify') }}</div>
-          <div class="card-rows">
-            <div class="setting-row row-align-top">
-              <div class="row-label">{{ $t('signatureGlobal') }}</div>
-              <div class="row-value signature-value">
-                <el-input
-                  v-model="signatureText"
-                  type="textarea"
-                  :rows="5"
-                  maxlength="3000"
-                  :placeholder="$t('signaturePlaceholder')"
-                />
-                <div class="signature-actions">
-                  <span class="signature-desc">{{ $t('signatureGlobalDesc') }}</span>
-                  <el-button type="primary" size="small" :loading="signatureLoading" @click="saveSignature">
-                    {{ $t('save') }}
-                  </el-button>
+              <div class="setting-row">
+                <div class="row-label">
+                  <span class="row-title">{{ $t('password') }}</span>
+                </div>
+                <div class="row-value">
+                  <el-button plain @click="pwdShow = true">{{ $t('changePwdBtn') }}</el-button>
                 </div>
               </div>
             </div>
+          </section>
 
-            <div class="setting-row">
-              <div class="row-label">{{ $t('desktopNotify') }}</div>
-              <div class="row-value inline-value">
-                <el-switch :model-value="notifyOn" @change="toggleNotify" />
-                <span class="setting-desc">{{ $t('desktopNotifyDesc') }}</span>
+          <section class="setting-card">
+            <div class="card-head">
+              <span class="card-icon"><Icon icon="solar:bell-linear" width="18" height="18" /></span>
+              <h3 class="card-title">{{ $t('notifySend') }}</h3>
+            </div>
+            <div class="card-rows">
+              <div class="setting-row">
+                <div class="row-label">
+                  <span class="row-title">{{ $t('desktopNotify') }}</span>
+                  <span class="row-desc">{{ $t('desktopNotifyDesc') }}</span>
+                </div>
+                <div class="row-value">
+                  <el-switch :model-value="notifyOn" @change="toggleNotify" />
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <div class="row-label">
+                  <span class="row-title">{{ $t('undoSendSetting') }}</span>
+                  <span class="row-desc">{{ $t('undoSendSettingDesc') }}</span>
+                </div>
+                <div class="row-value">
+                  <el-select v-model="undoSecondsValue" class="undo-select" @change="saveUndoSeconds">
+                    <el-option :label="$t('undoDisabled')" :value="0" />
+                    <el-option v-for="item in undoOptions" :key="item" :label="`${item} ${$t('seconds')}`" :value="item" />
+                  </el-select>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <div class="row-label">
+                  <span class="row-title">{{ $t('noticeTitle') }}</span>
+                  <span class="row-desc">{{ $t('noticeRowDesc') }}</span>
+                </div>
+                <div class="row-value">
+                  <el-button @click="uiStore.showNotice()">{{ $t('viewNotice') }}</el-button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setting-card">
+            <div class="card-head">
+              <span class="card-icon"><Icon icon="solar:palette-linear" width="18" height="18" /></span>
+              <h3 class="card-title">{{ $t('appearance') }}</h3>
+            </div>
+            <div class="card-rows">
+              <div class="setting-row">
+                <div class="row-label">
+                  <span class="row-title">{{ $t('preferredLanguage') }}</span>
+                </div>
+                <div class="row-value">
+                  <el-select
+                    :model-value="langSelect"
+                    class="language-select"
+                    placeholder="Select"
+                    @change="changeLang"
+                  >
+                    <el-option label="中文" value="zh" @pointerdown.prevent.stop="changeLang('zh')"/>
+                    <el-option label="English" value="en" @pointerdown.prevent.stop="changeLang('en')"/>
+                  </el-select>
+                </div>
+              </div>
+
+              <div class="setting-row row-align-top theme-row">
+                <div class="row-label">
+                  <span class="row-title">{{ $t('themeStyle') }}</span>
+                </div>
+                <div class="row-value">
+                  <ThemeSelector />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="setting-card">
+            <div class="card-head">
+              <span class="card-icon"><Icon icon="bi:pen" width="16" height="16" /></span>
+              <h3 class="card-title">{{ $t('signature') }}</h3>
+            </div>
+            <div class="signature-body">
+              <el-input
+                v-model="signatureText"
+                type="textarea"
+                :rows="6"
+                maxlength="3000"
+                :placeholder="$t('signaturePlaceholder')"
+              />
+              <div class="signature-foot">
+                <span class="setting-desc">{{ $t('signatureGlobalDesc') }}</span>
+                <el-button type="primary" :loading="signatureLoading" @click="saveSignature">
+                  {{ $t('save') }}
+                </el-button>
+              </div>
+            </div>
+          </section>
+
+          <section class="setting-card is-wide">
+            <div class="card-head">
+              <span class="card-icon"><Icon icon="solar:filter-linear" width="18" height="18" /></span>
+              <h3 class="card-title">{{ $t('mailRules') }}</h3>
+              <div class="card-actions">
+                <el-button type="primary" plain size="small" @click="openRule()">{{ $t('addRule') }}</el-button>
+              </div>
+            </div>
+            <p class="card-desc">{{ $t('mailRulesDesc') }}</p>
+
+            <ul v-if="rules.length" class="item-list">
+              <li v-for="rule in rules" :key="rule.ruleId" class="item-row">
+                <div class="item-info">
+                  <div class="item-name">{{ rule.name || $t('untitledRule') }}</div>
+                  <div class="item-desc">{{ ruleSummary(rule) }}</div>
+                </div>
+                <div class="item-actions">
+                  <el-switch :model-value="rule.enabled === 1" @change="toggleRule(rule, $event)" />
+                  <el-button link type="primary" @click="openRule(rule)">{{ $t('change') }}</el-button>
+                  <el-button link type="danger" @click="removeRule(rule)">{{ $t('delete') }}</el-button>
+                </div>
+              </li>
+            </ul>
+            <div v-else class="empty-state">{{ $t('noRules') }}</div>
+          </section>
+
+          <section class="setting-card is-wide">
+            <div class="card-head">
+              <span class="card-icon"><Icon icon="solar:clock-circle-linear" width="18" height="18" /></span>
+              <h3 class="card-title">{{ $t('outbox') }}</h3>
+              <div class="card-actions">
+                <el-button size="small" plain @click="loadOutbox">{{ $t('refresh') }}</el-button>
               </div>
             </div>
 
-            <div class="setting-row">
-              <div class="row-label">{{ $t('undoSendSetting') }}</div>
-              <div class="row-value inline-value">
-                <el-select v-model="undoSecondsValue" style="width: 110px" @change="saveUndoSeconds">
-                  <el-option :label="$t('undoDisabled')" :value="0" />
-                  <el-option v-for="item in undoOptions" :key="item" :label="`${item} ${$t('seconds')}`" :value="item" />
-                </el-select>
-                <span class="setting-desc">{{ $t('undoSendSettingDesc') }}</span>
+            <ul v-if="outboxJobs.length" class="item-list">
+              <li v-for="job in outboxJobs" :key="job.outboxId" class="item-row">
+                <div class="item-info">
+                  <div class="item-name">{{ job.subject || $t('noSubject') }}</div>
+                  <div class="item-desc">{{ outboxSummary(job) }}</div>
+                </div>
+                <div class="item-actions">
+                  <el-tag size="small" :type="outboxTagType(job.status)">{{ outboxStatusLabel(job.status) }}</el-tag>
+                  <el-button v-if="job.status === 'pending' || job.status === 'failed'" link type="danger" @click="cancelOutbox(job)">{{ $t('cancel') }}</el-button>
+                  <el-button v-if="job.status === 'failed'" link type="primary" @click="retryOutbox(job)">{{ $t('retry') }}</el-button>
+                </div>
+              </li>
+            </ul>
+            <div v-else class="empty-state">{{ $t('noOutbox') }}</div>
+          </section>
+
+          <section v-perm="'my:delete'" class="setting-card is-wide danger-card">
+            <div class="danger-body">
+              <div class="danger-text">
+                <h3 class="danger-title">
+                  <Icon icon="fe:warning" width="16" height="16" />
+                  <span>{{ $t('deleteUser') }}</span>
+                </h3>
+                <p class="danger-desc">{{ $t('delAccountMsg') }}</p>
               </div>
+              <el-button type="danger" plain @click="deleteConfirm">{{ $t('deleteUserBtn') }}</el-button>
             </div>
-          </div>
-        </section>
-
-        <section class="setting-card rule-card">
-          <div class="card-title rule-title">
-            <span>{{ $t('mailRules') }}</span>
-            <el-button type="primary" plain size="small" @click="openRule()">{{ $t('addRule') }}</el-button>
-          </div>
-          <p class="rule-desc">{{ $t('mailRulesDesc') }}</p>
-
-          <div class="rule-list" v-if="rules.length">
-            <div class="rule-item" v-for="rule in rules" :key="rule.ruleId">
-              <div class="rule-info">
-                <div class="rule-name">{{ rule.name || $t('untitledRule') }}</div>
-                <div class="rule-summary">{{ ruleSummary(rule) }}</div>
-              </div>
-              <el-switch :model-value="rule.enabled === 1" @change="toggleRule(rule, $event)" />
-              <el-button link type="primary" @click="openRule(rule)">{{ $t('change') }}</el-button>
-              <el-button link type="danger" @click="removeRule(rule)">{{ $t('delete') }}</el-button>
-            </div>
-          </div>
-          <div class="rule-empty" v-else>{{ $t('noRules') }}</div>
-        </section>
-
-        <section class="setting-card outbox-card">
-          <div class="card-title rule-title">
-            <span>{{ $t('outbox') }}</span>
-            <el-button size="small" plain @click="loadOutbox">{{ $t('refresh') }}</el-button>
-          </div>
-          <div class="rule-list" v-if="outboxJobs.length">
-            <div class="rule-item" v-for="job in outboxJobs" :key="job.outboxId">
-              <div class="rule-info">
-                <div class="rule-name">{{ job.subject || $t('noSubject') }}</div>
-                <div class="rule-summary">{{ outboxSummary(job) }}</div>
-              </div>
-              <el-tag size="small" :type="outboxTagType(job.status)">{{ outboxStatusLabel(job.status) }}</el-tag>
-              <el-button v-if="job.status === 'pending' || job.status === 'failed'" link type="danger" @click="cancelOutbox(job)">{{ $t('cancel') }}</el-button>
-              <el-button v-if="job.status === 'failed'" link type="primary" @click="retryOutbox(job)">{{ $t('retry') }}</el-button>
-            </div>
-          </div>
-          <div class="rule-empty" v-else>{{ $t('noOutbox') }}</div>
-        </section>
-
-        <section class="setting-card danger-card" v-perm="'my:delete'">
-          <div class="card-title danger-title">{{ $t('deleteUser') }}</div>
-          <div class="danger-body">
-            <p class="danger-desc">{{ $t('delAccountMsg') }}</p>
-            <el-button type="danger" plain @click="deleteConfirm">{{ $t('deleteUserBtn') }}</el-button>
-          </div>
-        </section>
-
-        <el-dialog v-model="ruleShow" :title="ruleForm.ruleId ? $t('editRule') : $t('addRule')" width="680">
-          <div class="rule-form">
-            <div class="rule-form-row">
-              <span class="rule-form-label">{{ $t('ruleName') }}</span>
-              <el-input v-model="ruleForm.name" maxlength="60" />
-            </div>
-
-            <div class="rule-form-row">
-              <span class="rule-form-label">{{ $t('ruleMatch') }}</span>
-              <el-radio-group v-model="ruleForm.matchType">
-                <el-radio value="all">{{ $t('matchAll') }}</el-radio>
-                <el-radio value="any">{{ $t('matchAny') }}</el-radio>
-              </el-radio-group>
-            </div>
-
-            <div class="rule-form-block">
-              <div class="rule-form-label">{{ $t('ruleConditions') }}</div>
-              <div class="rule-line" v-for="(item, index) in ruleForm.conditions" :key="'c' + index">
-                <el-select v-model="item.field" class="rule-field">
-                  <el-option v-for="field in ruleFields" :key="field.value" :value="field.value" :label="field.label" />
-                </el-select>
-                <el-input v-if="item.field === 'header'" v-model="item.headerName" class="rule-header" :placeholder="$t('headerName')" />
-                <el-select v-model="item.op" class="rule-op">
-                  <el-option v-for="op in ruleOps" :key="op.value" :value="op.value" :label="op.label" />
-                </el-select>
-                <el-input v-if="item.op !== 'exists'" v-model="item.value" class="rule-value" :placeholder="$t('ruleValue')" />
-                <el-button link type="danger" @click="ruleForm.conditions.splice(index, 1)">{{ $t('delete') }}</el-button>
-              </div>
-              <el-button link type="primary" @click="addCondition">+ {{ $t('addCondition') }}</el-button>
-            </div>
-
-            <div class="rule-form-block">
-              <div class="rule-form-label">{{ $t('ruleActions') }}</div>
-              <div class="rule-line" v-for="(item, index) in ruleForm.actions" :key="'a' + index">
-                <el-select v-model="item.type" class="rule-field">
-                  <el-option value="forward" :label="$t('forward')" />
-                  <el-option value="delete" :label="$t('delete')" />
-                  <el-option value="markRead" :label="$t('markAsRead')" />
-                </el-select>
-                <el-input v-if="item.type === 'forward'" v-model="item.value" class="rule-value" :placeholder="$t('forwardTo')" />
-                <el-button link type="danger" @click="ruleForm.actions.splice(index, 1)">{{ $t('delete') }}</el-button>
-              </div>
-              <el-button link type="primary" @click="addAction">+ {{ $t('addAction') }}</el-button>
-            </div>
-
-            <div class="rule-form-row">
-              <span class="rule-form-label">{{ $t('ruleStop') }}</span>
-              <el-switch v-model="ruleForm.stop" :active-value="1" :inactive-value="0" />
-              <span class="rule-hint">{{ $t('ruleStopDesc') }}</span>
-            </div>
-          </div>
-          <template #footer>
-            <el-button @click="ruleShow = false">{{ $t('cancel') }}</el-button>
-            <el-button type="primary" :loading="ruleSaving" @click="saveRule">{{ $t('save') }}</el-button>
-          </template>
-        </el-dialog>
-
-        <el-dialog v-model="pwdShow" :title="$t('changePassword')" width="360">
-          <div class="update-pwd">
-            <el-input type="password" show-password :placeholder="$t('newPassword')" v-model="form.password" autocomplete="off" @keyup.enter="submitPwd"/>
-            <el-input type="password" show-password :placeholder="$t('confirmPassword')" v-model="form.newPwd" autocomplete="off" @keyup.enter="submitPwd"/>
-            <el-button type="primary" :loading="setPwdLoading" @click="submitPwd">{{ $t('save') }}</el-button>
-          </div>
-        </el-dialog>
+          </section>
+        </div>
       </div>
+
+      <el-dialog v-model="ruleShow" class="setting-dialog" :title="ruleForm.ruleId ? $t('editRule') : $t('addRule')" width="680">
+        <div class="rule-form">
+          <div class="rule-form-row">
+            <span class="rule-form-label">{{ $t('ruleName') }}</span>
+            <el-input v-model="ruleForm.name" maxlength="60" />
+          </div>
+
+          <div class="rule-form-row">
+            <span class="rule-form-label">{{ $t('ruleMatch') }}</span>
+            <el-radio-group v-model="ruleForm.matchType">
+              <el-radio value="all">{{ $t('matchAll') }}</el-radio>
+              <el-radio value="any">{{ $t('matchAny') }}</el-radio>
+            </el-radio-group>
+          </div>
+
+          <div class="rule-form-block">
+            <div class="rule-form-label">{{ $t('ruleConditions') }}</div>
+            <div class="rule-line" v-for="(item, index) in ruleForm.conditions" :key="'c' + index">
+              <el-select v-model="item.field" class="rule-field">
+                <el-option v-for="field in ruleFields" :key="field.value" :value="field.value" :label="field.label" />
+              </el-select>
+              <el-input v-if="item.field === 'header'" v-model="item.headerName" class="rule-header" :placeholder="$t('headerName')" />
+              <el-select v-model="item.op" class="rule-op">
+                <el-option v-for="op in ruleOps" :key="op.value" :value="op.value" :label="op.label" />
+              </el-select>
+              <el-input v-if="item.op !== 'exists'" v-model="item.value" class="rule-value" :placeholder="$t('ruleValue')" />
+              <el-button link type="danger" @click="ruleForm.conditions.splice(index, 1)">{{ $t('delete') }}</el-button>
+            </div>
+            <el-button link type="primary" @click="addCondition">+ {{ $t('addCondition') }}</el-button>
+          </div>
+
+          <div class="rule-form-block">
+            <div class="rule-form-label">{{ $t('ruleActions') }}</div>
+            <div class="rule-line" v-for="(item, index) in ruleForm.actions" :key="'a' + index">
+              <el-select v-model="item.type" class="rule-field">
+                <el-option value="forward" :label="$t('forward')" />
+                <el-option value="delete" :label="$t('delete')" />
+                <el-option value="markRead" :label="$t('markAsRead')" />
+              </el-select>
+              <el-input v-if="item.type === 'forward'" v-model="item.value" class="rule-value" :placeholder="$t('forwardTo')" />
+              <el-button link type="danger" @click="ruleForm.actions.splice(index, 1)">{{ $t('delete') }}</el-button>
+            </div>
+            <el-button link type="primary" @click="addAction">+ {{ $t('addAction') }}</el-button>
+          </div>
+
+          <div class="rule-form-row">
+            <span class="rule-form-label">{{ $t('ruleStop') }}</span>
+            <el-switch v-model="ruleForm.stop" :active-value="1" :inactive-value="0" />
+            <span class="rule-hint">{{ $t('ruleStopDesc') }}</span>
+          </div>
+        </div>
+        <template #footer>
+          <el-button @click="ruleShow = false">{{ $t('cancel') }}</el-button>
+          <el-button type="primary" :loading="ruleSaving" @click="saveRule">{{ $t('save') }}</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="pwdShow" class="setting-dialog" :title="$t('changePassword')" width="380" @closed="resetPwdForm">
+        <div class="pwd-form">
+          <el-input type="password" show-password :placeholder="$t('newPassword')" v-model="form.password" autocomplete="new-password" @keyup.enter="submitPwd"/>
+          <el-input type="password" show-password :placeholder="$t('confirmPassword')" v-model="form.newPwd" autocomplete="new-password" @keyup.enter="submitPwd"/>
+        </div>
+        <template #footer>
+          <el-button @click="pwdShow = false">{{ $t('cancel') }}</el-button>
+          <el-button type="primary" :loading="setPwdLoading" @click="submitPwd">{{ $t('save') }}</el-button>
+        </template>
+      </el-dialog>
     </el-scrollbar>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch, defineOptions } from 'vue'
+import { Icon } from "@iconify/vue";
 import { resetPassword, userDelete } from "@/request/my.js";
 import { ruleDelete, ruleList, ruleSave } from "@/request/rule.js";
 import { outboxDelete, outboxList, outboxRetry } from "@/request/outbox.js";
@@ -263,6 +325,7 @@ const signatureLoading = ref(false)
 const notifyOn = ref(isNotifyEnabled())
 const undoSecondsValue = ref(getUndoSeconds())
 const undoOptions = [3, 5, 8, 10]
+const accountInitial = computed(() => (userStore.user.email || '?').charAt(0).toUpperCase())
 
 watch(() => userStore.user.signature, value => {
   if (value !== undefined) {
@@ -564,13 +627,14 @@ function setName() {
   }
 
   setNameShow.value = false
-  let name = accountName.value
+  const name = accountName.value
 
   if (name === userStore.user.name) {
     return
   }
 
-  userStore.user.name = accountName.value
+  const previousName = userStore.user.name
+  userStore.user.name = name
 
   accountSetName(userStore.user.account.accountId, name).then(() => {
     ElMessage({
@@ -581,7 +645,7 @@ function setName() {
 
     accountStore.changeUserAccountName = name
   }).catch(() => {
-    userStore.user.name = name
+    userStore.user.name = previousName
   })
 }
 
@@ -601,6 +665,11 @@ const form = reactive({
   password: '',
   newPwd: '',
 })
+
+function resetPwdForm() {
+  form.password = ''
+  form.newPwd = ''
+}
 
 const deleteConfirm = () => {
   ElMessageBox.confirm(t('delAccountConfirm'), {
@@ -676,168 +745,263 @@ function submitPwd() {
   background: var(--settings-page-background);
 }
 
-.box {
-  width: 80%;
+.settings-body {
+  width: min(100%, 1120px);
   margin: 0 auto;
-  padding: 28px 0 40px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 18px;
-
-  @media (max-width: 1120px) {
-    grid-template-columns: 1fr;
-  }
+  padding: 26px 24px 44px;
 
   @media (max-width: 1023px) {
     width: 100%;
-    padding: 18px 16px 32px;
+    padding: 18px 16px 34px;
   }
 }
 
-.danger-card {
-  grid-column: 1 / -1;
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+
+  @media (max-width: 960px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .setting-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 20px 22px;
   background: var(--surface-card);
   border: 1px solid var(--light-border-color);
   border-radius: 14px;
-  padding: 20px 22px;
+
+  &.is-wide {
+    grid-column: 1 / -1;
+  }
 
   @media (max-width: 767px) {
     padding: 16px;
   }
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+
+  .card-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: 9px;
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary);
+  }
 
   .card-title {
+    margin: 0;
+    color: var(--el-text-color-primary);
     font-size: 15px;
     font-weight: 600;
-    color: var(--el-text-color-primary);
-    margin-bottom: 16px;
+    letter-spacing: -0.01em;
   }
 
-  .card-rows {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .setting-row {
-    display: grid;
-    grid-template-columns: 140px minmax(0, 1fr);
+  .card-actions {
+    display: inline-flex;
     align-items: center;
-    column-gap: 24px;
-    padding: 14px 0;
-    border-top: 1px solid var(--el-border-color-lighter);
-    font-size: 14px;
+    gap: 8px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+}
 
-    &:first-child {
-      border-top: 0;
-      padding-top: 4px;
-    }
+.card-desc {
+  margin: -8px 0 12px;
+  color: var(--secondary-text-color);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
 
-    &:last-child {
-      padding-bottom: 2px;
-    }
+.card-rows {
+  display: flex;
+  flex-direction: column;
+}
 
-    &.row-align-top {
-      align-items: start;
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 0;
+  border-top: 1px solid var(--el-border-color-lighter);
 
-      .row-label {
-        padding-top: 6px;
-      }
-    }
+  &:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
 
-    @media (max-width: 640px) {
-      grid-template-columns: 1fr;
-      row-gap: 8px;
-    }
+  &:last-child {
+    padding-bottom: 0;
   }
 
   .row-label {
-    color: var(--regular-text-color);
-    font-weight: 500;
-    font-size: 13.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+
+    .row-title {
+      color: var(--el-text-color-primary);
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+
+    .row-desc {
+      color: var(--secondary-text-color);
+      font-size: 12.5px;
+      font-weight: 400;
+      line-height: 1.45;
+    }
   }
 
   .row-value {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
     min-width: 0;
-    color: var(--el-text-color-primary);
 
-    &.signature-value {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    &.inline-value {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .signature-actions {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .signature-desc,
     .setting-desc {
-      font-size: 12.5px;
       color: var(--secondary-text-color);
-      font-weight: 400;
+      font-size: 12.5px;
+      line-height: 1.45;
+      text-align: right;
+    }
+  }
+
+  &.row-align-top {
+    align-items: start;
+
+    .row-label {
+      padding-top: 5px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+
+    .row-value {
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+
+    .row-value .setting-desc {
+      text-align: left;
     }
   }
 }
 
-.user-name {
-  display: inline-flex;
+.account-summary {
+  display: flex;
   align-items: center;
   gap: 12px;
-  max-width: 100%;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--el-fill-color-lighter);
+}
 
-  .name-text {
-    font-weight: 500;
+.account-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.account-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.account-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+
+  .account-name-input {
+    width: min(180px, 100%);
+  }
+}
+
+.account-name {
+  overflow: hidden;
+  color: var(--el-text-color-primary);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.account-email {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--secondary-text-color);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+
+  span {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-}
 
-.link-btn {
-  color: var(--el-color-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-
-  &:hover {
-    text-decoration: underline;
+  .copy-icon {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
   }
-}
-
-.edit-name-input {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-
-  .el-input {
-    width: min(220px, 100%);
-  }
-}
-
-.email-copy-btn {
-  padding: 0;
-  font-size: 14px;
-  color: var(--el-text-color-primary);
-  cursor: pointer;
-  transition: color 0.15s ease;
 
   &:hover {
     color: var(--el-color-primary);
+  }
+}
+
+.text-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--el-color-primary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
   }
 }
 
@@ -846,90 +1010,136 @@ function submitPwd() {
   max-width: 100%;
 }
 
-.danger-card {
-  border-color: rgba(239, 68, 68, 0.24);
+.theme-row {
+  grid-template-columns: minmax(90px, 1fr) minmax(0, 376px);
 
-  .danger-title {
-    color: #ef4444;
-    margin-bottom: 10px;
+  .row-value {
+    width: 100%;
   }
+
+  @media (max-width: 640px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.undo-select {
+  width: 120px;
+}
+
+.signature-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.signature-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+
+  .setting-desc {
+    color: var(--secondary-text-color);
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+}
+
+.item-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--el-border-color-lighter);
+
+  &:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .item-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .item-name {
+    overflow: hidden;
+    color: var(--el-text-color-primary);
+    font-size: 13.5px;
+    font-weight: 550;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .item-desc {
+    margin-top: 2px;
+    overflow: hidden;
+    color: var(--secondary-text-color);
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .item-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+}
+
+.empty-state {
+  padding: 18px 12px;
+  border: 1px dashed var(--light-border-color);
+  border-radius: 10px;
+  color: var(--secondary-text-color);
+  font-size: 13px;
+  text-align: center;
+}
+
+.danger-card {
+  border-color: rgba(239, 68, 68, 0.28);
 
   .danger-body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 18px;
     flex-wrap: wrap;
   }
 
+  .danger-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 5px;
+    color: #ef4444;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
   .danger-desc {
-    color: var(--regular-text-color);
-    font-size: 13.5px;
     margin: 0;
+    max-width: 640px;
+    color: var(--regular-text-color);
+    font-size: 13px;
+    line-height: 1.5;
   }
 }
 
-.rule-card {
-  grid-column: 1 / -1;
-}
-
-.outbox-card {
-  grid-column: 1 / -1;
-}
-
-.rule-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 6px;
-}
-
-.rule-desc {
-  margin: 0 0 12px;
-  color: var(--regular-text-color);
-  font-size: 13px;
-}
-
-.rule-list {
+.pwd-form {
   display: flex;
   flex-direction: column;
-}
-
-.rule-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--el-border-color-lighter);
-
-  &:first-child {
-    border-top: 0;
-  }
-}
-
-.rule-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.rule-name {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.rule-summary {
-  margin-top: 2px;
-  overflow: hidden;
-  color: var(--regular-text-color);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rule-empty {
-  color: var(--regular-text-color);
-  font-size: 13px;
+  gap: 14px;
 }
 
 .rule-form {
@@ -984,9 +1194,28 @@ function submitPwd() {
   font-size: 12px;
 }
 
-.update-pwd {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+@media (max-width: 720px) {
+  :global(.setting-dialog) {
+    width: calc(100vw - 32px) !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .rule-line {
+    flex-wrap: wrap;
+
+    .rule-field,
+    .rule-op {
+      width: calc(50% - 4px);
+    }
+
+    .rule-header {
+      width: 100%;
+    }
+
+    .rule-value {
+      flex: 1 1 100%;
+    }
+  }
 }
 </style>

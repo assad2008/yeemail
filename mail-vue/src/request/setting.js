@@ -20,6 +20,14 @@ export function deleteBackground() {
     return http.delete('/setting/deleteBackground')
 }
 
+export function setLogo(logo) {
+    return http.put('/setting/setLogo', {logo})
+}
+
+export function deleteLogo() {
+    return http.delete('/setting/deleteLogo')
+}
+
 export function setBlackList(params) {
     return http.put('/setting/setBlacklist', params)
 }

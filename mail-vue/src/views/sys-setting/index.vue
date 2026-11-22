@@ -90,6 +90,31 @@
           <div class="settings-card">
             <div class="card-title">{{ $t('customization') }}</div>
             <div class="card-content">
+              <div class="setting-item logo-item">
+                <div><span>{{ $t('websiteLogo') }}</span></div>
+                <div class="logo-setting">
+                  <el-image
+                      class="logo-preview"
+                      :src="logoPreview"
+                      fit="contain"
+                      show-progress
+                  >
+                    <template #error>
+                      <div class="error-image">
+                        <Icon icon="ph:image" width="20" height="20"/>
+                      </div>
+                    </template>
+                  </el-image>
+                  <div class="logo-btn">
+                    <el-button class="opt-button" size="small" type="primary" @click="openSetLogo">
+                      <Icon icon="lsicon:edit-outline" width="16" height="16"/>
+                    </el-button>
+                    <el-button v-if="setting.logo" class="opt-button" size="small" type="primary" @click="delLogo">
+                      <Icon icon="material-symbols:delete-outline-rounded" width="16" height="16"/>
+                    </el-button>
+                  </div>
+                </div>
+              </div>
               <div class="setting-item">
                 <div class="title-item"><span>{{ $t('websiteTitle') }}</span></div>
                 <div class="email-title">
@@ -517,6 +542,43 @@
         </div>
       </el-dialog>
       <el-dialog
+          v-model="showSetLogo"
+          :title="$t('logoTitle')"
+          width="340"
+          @closed="closedSetLogo"
+      >
+        <div class="logo-edit">
+          <div class="logo-edit-preview">
+            <el-image :src="logoEditPreview" fit="contain">
+              <template #error>
+                <div class="error-image">
+                  <Icon icon="ph:image" width="20" height="20"/>
+                </div>
+              </template>
+            </el-image>
+          </div>
+          <el-input
+              v-if="!logoLocalShow"
+              :placeholder="$t('logoUrlDesc')"
+              v-model="logoUrl"
+              @keyup.enter="saveLogo"
+          />
+          <div v-else class="logo-file">
+            <span class="logo-file-name">{{ logoFileName }}</span>
+            <span class="logo-file-hint">{{ $t('localUpload') }}</span>
+          </div>
+        </div>
+        <div class="cut-button">
+          <el-button type="primary" link @click="openLogoUpload" v-if="!logoLocalShow">
+            {{ $t('localUpload') }}
+          </el-button>
+          <el-button type="primary" link @click="logoLocalShow = false" v-else>
+            {{ $t('imageLink') }}
+          </el-button>
+          <el-button type="primary" :loading="settingLoading" @click="saveLogo">{{ $t('save') }}</el-button>
+        </div>
+      </el-dialog>
+      <el-dialog
           v-model="tgSettingShow"
           class="forward-dialog"
       >
@@ -875,7 +937,7 @@ Authorization: &lt;secret&gt;</pre>
 
 <script setup>
 import {computed, defineOptions, nextTick, reactive, ref} from "vue";
-import {deleteBackground, setBackground, setBlackList, settingQuery, settingSet} from "@/request/setting.js";
+import {deleteBackground, deleteLogo, setBackground, setBlackList, setLogo, settingQuery, settingSet} from "@/request/setting.js";
 import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
 import {useUserStore} from "@/store/user.js";
@@ -928,6 +990,23 @@ const autoCleanExclude = ref([])
 const backgroundUrl = ref('')
 let backgroundFile = {}
 const showSetBackground = ref(false)
+const defaultLogo = `${import.meta.env.BASE_URL}mail.png`
+const showSetLogo = ref(false)
+const logoUrl = ref('')
+const logoLocalShow = ref(false)
+const logoImage = ref('')
+const logoFileName = ref('')
+let logoFile = null
+const logoPreview = computed(() => setting.value.logo ? cvtR2Url(setting.value.logo) : defaultLogo)
+const logoEditPreview = computed(() => {
+  if (logoLocalShow.value && logoImage.value) {
+    return logoImage.value
+  }
+  if (logoUrl.value) {
+    return logoUrl.value
+  }
+  return logoPreview.value
+})
 let regVerifyCount = ref(1)
 const loginVerifyCount = ref(1)
 let addVerifyCount = ref(1)
@@ -1565,6 +1644,116 @@ function openCut() {
   }
 }
 
+function openSetLogo() {
+  logoUrl.value = setting.value.logo?.startsWith('http') ? setting.value.logo : ''
+  logoLocalShow.value = false
+  showSetLogo.value = true
+}
+
+function closedSetLogo() {
+  if (logoImage.value) {
+    URL.revokeObjectURL(logoImage.value)
+  }
+  logoUrl.value = ''
+  logoLocalShow.value = false
+  logoImage.value = ''
+  logoFileName.value = ''
+  logoFile = null
+}
+
+function openLogoUpload() {
+  const doc = document.createElement('input')
+  doc.setAttribute('type', 'file')
+  doc.setAttribute('accept', 'image/png,image/jpeg,image/gif,image/webp')
+  doc.click()
+  doc.onchange = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)) {
+      ElMessage({
+        message: t('logoFormatLimit'),
+        type: 'warning',
+        plain: true
+      })
+      return
+    }
+
+    if (file.size > 1024 * 1024) {
+      ElMessage({
+        message: t('logoSizeLimit'),
+        type: 'warning',
+        plain: true
+      })
+      return
+    }
+
+    if (logoImage.value) {
+      URL.revokeObjectURL(logoImage.value)
+    }
+    logoFile = file
+    logoFileName.value = file.name
+    logoImage.value = URL.createObjectURL(file)
+    logoLocalShow.value = true
+  }
+}
+
+async function saveLogo() {
+
+  if (settingLoading.value) return
+
+  let image = ''
+
+  if (logoLocalShow.value) {
+    if (!logoFile) return
+    image = await fileToBase64(logoFile, true)
+  } else {
+    image = logoUrl.value.trim()
+    if (image && !image.startsWith('http')) {
+      ElMessage({
+        message: t('imageLinkErrorMsg'),
+        type: 'error',
+        plain: true
+      })
+      return
+    }
+  }
+
+  settingLoading.value = true
+
+  setLogo(image).then(key => {
+    setting.value.logo = key || ''
+    showSetLogo.value = false
+    ElMessage({
+      message: t('saveSuccessMsg'),
+      type: 'success',
+      plain: true
+    })
+  }).finally(() => {
+    settingLoading.value = false
+  })
+}
+
+function delLogo() {
+
+  if (!setting.value.logo) return
+
+  ElMessageBox.confirm(t('delLogoConfirm'), {
+    confirmButtonText: t('confirm'),
+    cancelButtonText: t('cancel'),
+    type: 'warning'
+  }).then(() => {
+    deleteLogo().then(() => {
+      setting.value.logo = ''
+      ElMessage({
+        message: t('delSuccessMsg'),
+        type: 'success',
+        plain: true
+      })
+    })
+  })
+}
+
 function openResendForm() {
   resendTokenFormShow.value = true
 }
@@ -1754,6 +1943,76 @@ function editSetting(settingForm, refreshStatus = true) {
   display: flex;
   gap: 10px;
   flex-direction: column;
+}
+
+.logo-preview {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  border: 1px solid var(--light-border-color);
+  background: var(--el-fill-color-lighter);
+}
+
+.logo-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logo-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.logo-edit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+
+  .el-input {
+    width: 100%;
+  }
+}
+
+.logo-edit-preview {
+  width: 88px;
+  height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--light-border-color);
+  background: var(--el-fill-color-lighter);
+
+  .el-image {
+    width: 100%;
+    height: 100%;
+  }
+}
+
+.logo-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  font-size: 13px;
+  color: var(--regular-text-color);
+
+  .logo-file-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .logo-file-hint {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--secondary-text-color);
+  }
 }
 
 .bot-verify-select {

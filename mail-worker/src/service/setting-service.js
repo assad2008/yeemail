@@ -192,6 +192,47 @@ const settingService = {
 		return background;
 	},
 
+	async deleteLogo(c) {
+
+		const { logo } = await this.query(c);
+		if (!logo) return;
+
+		if (logo.startsWith('http')) {
+			await orm(c).update(setting).set({ logo: '' }).run();
+			await this.refresh(c);
+			return;
+		}
+
+		await r2Service.delete(c, logo);
+		await orm(c).update(setting).set({ logo: '' }).run();
+		await this.refresh(c);
+	},
+
+	async setLogo(c, params) {
+
+		let { logo } = params;
+
+		await this.deleteLogo(c);
+
+		if (logo && !logo.startsWith('http')) {
+
+			const file = fileUtils.base64ToFile(logo);
+
+			const arrayBuffer = await file.arrayBuffer();
+			logo = constant.LOGO_PREFIX + await fileUtils.getBuffHash(arrayBuffer) + fileUtils.getExtFileName(file.name);
+
+			await r2Service.putObj(c, logo, arrayBuffer, {
+				contentType: file.type,
+				cacheControl: `public, max-age=31536000, immutable`,
+				contentDisposition: `inline; filename="${file.name}"`
+			});
+		}
+
+		await orm(c).update(setting).set({ logo }).run();
+		await this.refresh(c);
+		return logo;
+	},
+
 
 	async setBlacklist(c, params) {
 		const { blackSubject, blackContent, blackFrom  } = params
@@ -217,6 +258,7 @@ const settingService = {
 			send: settingRow.send,
 			r2Domain: settingRow.r2Domain,
 			siteKey: settingRow.siteKey,
+			logo: settingRow.logo,
 			background: settingRow.background,
 			loginOpacity: settingRow.loginOpacity,
 			domainList: settingRow.loginDomain === 1 && !token ? [] : settingRow.domainList,

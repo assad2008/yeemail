@@ -2,7 +2,7 @@
   <aside class="aside-shell" :class="{ 'is-collapsed': collapsed }">
     <el-tooltip :disabled="!collapsed" :content="settingStore.settings.title" placement="right" :show-after="200">
       <div class="brand-header" :class="{ 'title-display': titleUsesDisplayFont }">
-        <img class="logo" :src="logoUrl" alt="" />
+        <img class="logo" :src="logoSrc" alt="" @error="onLogoError" />
         <div v-if="!collapsed" class="brand-title" :title="settingStore.settings.title">{{ settingStore.settings.title }}</div>
       </div>
     </el-tooltip>
@@ -258,7 +258,7 @@
 
 <script setup>
 import router from "@/router/index.js";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { Icon } from "@iconify/vue";
 import { useSettingStore } from "@/store/setting.js";
@@ -267,6 +267,7 @@ import { useEmailStore } from "@/store/email.js";
 import { useLabelStore } from "@/store/label.js";
 import labelManage from "@/components/label-manage/index.vue";
 import { hasPerm } from "@/perm/perm.js";
+import { cvtR2Url } from "@/utils/convert.js";
 
 defineProps({
   collapsed: {
@@ -281,9 +282,27 @@ const emailStore = useEmailStore();
 const labelStore = useLabelStore();
 const route = useRoute();
 const labelManageShow = ref(false);
-const logoUrl = `${import.meta.env.BASE_URL}mail.png`
+const defaultLogo = `${import.meta.env.BASE_URL}mail.png`
+const customLogoFailed = ref(false)
+const logoSrc = computed(() => {
+  const logo = settingStore.settings.logo
+  if (!logo || customLogoFailed.value) {
+    return defaultLogo
+  }
+  return cvtR2Url(logo)
+})
 const titleUsesDisplayFont = computed(() => !/\p{Script=Han}/u.test(settingStore.settings.title || ''))
 const unreadTotal = computed(() => Number(emailStore.unreadTotal || 0))
+
+watch(() => settingStore.settings.logo, () => {
+  customLogoFailed.value = false
+})
+
+function onLogoError() {
+  if (settingStore.settings.logo) {
+    customLogoFailed.value = true
+  }
+}
 
 onMounted(() => {
   labelStore.refresh()
