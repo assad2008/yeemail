@@ -6,6 +6,8 @@ import { emailUnreadCount } from '@/request/email.js'
 const THREAD_MODE_KEY = 'mail-thread-mode'
 
 let unreadTimer = null
+// 未读角标请求序号：并发时只认最后一次请求的结果，避免旧响应把新数字盖回去。
+let unreadSeq = 0
 
 export const useEmailStore = defineStore('email', {
     state: () => ({
@@ -73,20 +75,28 @@ export const useEmailStore = defineStore('email', {
             if (unreadTimer) {
                 clearTimeout(unreadTimer)
             }
-            unreadTimer = setTimeout(async () => {
+            unreadTimer = setTimeout(() => {
                 unreadTimer = null
-                try {
-                    const data = await emailUnreadCount()
-                    this.unreadTotal = Number(data?.total || 0)
-                    const map = {}
-                    for (const row of data?.accounts || []) {
-                        map[row.accountId] = Number(row.unread || 0)
-                    }
-                    this.unreadByAccount = map
-                } catch (e) {
-                    console.error(e)
-                }
+                void this.fetchUnread()
             }, delay)
+        },
+        // 立即拉取未读角标；只认最后一次请求的结果。调用前应确保写操作已完成。
+        async fetchUnread() {
+            const seq = ++unreadSeq
+            try {
+                const data = await emailUnreadCount()
+                if (seq !== unreadSeq) {
+                    return
+                }
+                this.unreadTotal = Number(data?.total || 0)
+                const map = {}
+                for (const row of data?.accounts || []) {
+                    map[row.accountId] = Number(row.unread || 0)
+                }
+                this.unreadByAccount = map
+            } catch (e) {
+                console.error(e)
+            }
         },
         fetchList(request) {
             return request(0).then(data => {

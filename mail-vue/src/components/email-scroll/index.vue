@@ -894,22 +894,32 @@ function changeAccountShow() {
   uiStore.accountShow = !uiStore.accountShow;
 }
 
+// 已读/未读：先本地更新，等服务端写入成功后再刷新角标（提前请求会拿到旧数字）。
+function markRead(payload, unread) {
+  if (typeof props.emailRead !== 'function') {
+    return Promise.resolve()
+  }
+  return Promise.resolve(props.emailRead(payload, unread))
+    .catch(e => console.error(e))
+    .finally(() => emailStore.refreshUnread(0))
+}
+
 const handleRead = (unread = 1) => {
   const rows = emailList.filter(item => item.checked)
   if (!rows.length) return
-  props.emailRead(buildPayload(rows), unread);
+  const payload = buildPayload(rows)
   localRead(rows, unread);
-  emailStore.refreshUnread()
+  markRead(payload, unread)
 }
 
 function emailRead(row, unread = 1) {
   const rows = Array.isArray(row) ? row : [row]
-  props.emailRead(buildPayload(rows), unread)
+  const payload = buildPayload(rows)
   localRead(rows, unread);
   if (unread === 0) {
     ElMessage({ message: t('markAsUnreadSuccess'), type: 'success', plain: true })
   }
-  emailStore.refreshUnread()
+  markRead(payload, unread)
 }
 
 // 会话模式下列表行只带 threadKey，批量操作按 threadKey 展开到整条会话。

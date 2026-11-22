@@ -72,6 +72,19 @@
           </button>
         </el-tooltip>
 
+        <el-tooltip v-if="hasPerm('all-email:query')" :disabled="!collapsed" :content="$t('allMail')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': isNavActive('all-email', 'all-mail') }"
+            @click="router.push({ name: 'all-email' })"
+            :aria-label="$t('allMail')"
+          >
+            <span class="nav-icon"><Icon icon="fluent:mail-list-28-regular" width="19" height="19" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('allMail') }}</span>
+          </button>
+        </el-tooltip>
+
         <el-tooltip v-if="hasPerm('email:delete')" :disabled="!collapsed" :content="$t('trash')" placement="right" :show-after="150">
           <button
             type="button"
@@ -166,7 +179,7 @@
 
         <div
           class="manage-section"
-          v-perm="['all-email:query','user:query','role:query','setting:query','analysis:query','reg-key:query']"
+          v-perm="['user:query','role:query','setting:query','analysis:query','reg-key:query']"
         >
           <div class="section-divider"></div>
           <div v-if="!collapsed" class="manage-title">{{ $t('manage') }}</div>
@@ -195,19 +208,6 @@
           >
             <span class="nav-icon"><Icon icon="si:user-alt-2-line" width="18" height="18" /></span>
             <span v-if="!collapsed" class="menu-name">{{ $t('allUsers') }}</span>
-          </button>
-        </el-tooltip>
-
-        <el-tooltip v-if="hasPerm('all-email:query')" :disabled="!collapsed" :content="$t('allMail')" placement="right" :show-after="150">
-          <button
-            type="button"
-            class="nav-item"
-            :class="{ 'is-active': isNavActive('all-email', 'all-mail') }"
-            @click="router.push({ name: 'all-email' })"
-            :aria-label="$t('allMail')"
-          >
-            <span class="nav-icon"><Icon icon="fluent:mail-list-28-regular" width="19" height="19" /></span>
-            <span v-if="!collapsed" class="menu-name">{{ $t('allMail') }}</span>
           </button>
         </el-tooltip>
 

@@ -207,6 +207,8 @@ function rightSearch(type, value) {
 function jumpContent(email) {
   emailStore.contentData.email = emailStore.toContentEmail(email)
   emailStore.contentData.delType = 'physics'
+  // 管理员查看全部邮件时不改动邮件归属用户的未读状态。
+  emailStore.contentData.showUnread = false
   emailStore.contentData.showStar = false
   emailStore.contentData.showReply = false
   router.push({name: 'content', params: {mailbox: 'all-mail'}})

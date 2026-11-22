@@ -30,6 +30,8 @@ const emailStore = useEmailStore();
 function jumpContent(email) {
   emailStore.contentData.email = emailStore.toContentEmail(email)
   emailStore.contentData.delType = 'logic'
+  // 星标邮件同样来自收件箱，打开即标已读，否则未读角标永远降不下来。
+  emailStore.contentData.showUnread = true
   emailStore.contentData.showStar = true
   emailStore.contentData.showReply = true
   router.push({name: 'content', params: {mailbox: 'starred'}})

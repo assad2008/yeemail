@@ -167,6 +167,13 @@ watch(() => settingStore.settings.autoRefresh, () => {
   inboxWs.sync()
 })
 
+// 回到页面/窗口时补拉一次未读角标：网络抖动或后台延迟造成的滞后可以自愈。
+function onPageVisible() {
+  if (document.visibilityState === 'visible') {
+    emailStore.refreshUnread(0)
+  }
+}
+
 const handleGlobalKeydown = (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey) return
   if (event.key.toLowerCase() !== 'c') return
@@ -190,6 +197,8 @@ onMounted(() => {
   uiStore.asideShow = window.innerWidth > 1024
   window.addEventListener('resize', handleResize)
   window.addEventListener('keydown', handleGlobalKeydown)
+  document.addEventListener('visibilitychange', onPageVisible)
+  window.addEventListener('focus', onPageVisible)
 
   // 收件箱实时连接放到布局层：任何页面都能收到新邮件并刷新未读角标。
   inboxWs.start({
@@ -205,6 +214,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
   window.removeEventListener('keydown', handleGlobalKeydown)
+  document.removeEventListener('visibilitychange', onPageVisible)
+  window.removeEventListener('focus', onPageVisible)
   inboxWs.stop()
   document.title = settingStore.settings.title || document.title
   setFaviconBadge(0)

@@ -107,6 +107,8 @@ app.put('/email/read', async (c) => {
 
 app.get('/email/unreadCount', async (c) => {
 	const data = await emailService.unreadCounts(c, userContext.getUserId(c));
+	// 角标必须是实时值：避免浏览器或 CDN 缓存导致已读后数字不降。
+	c.header('Cache-Control', 'no-store');
 	return c.json(result.ok(data));
 })
 

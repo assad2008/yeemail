@@ -572,10 +572,15 @@ function tryMarkRead() {
     emailStore.detailMap[emailId].unread = EmailUnreadEnum.READ
   }
   emailStore.markListRead(emailId)
-  emailRead([emailId]).finally(() => {
-    readRequesting = false
-  })
-  emailStore.refreshUnread()
+  emailRead([emailId])
+    .catch(e => console.error(e))
+    .finally(() => {
+      readRequesting = false
+      // 已读写入完成后再拉角标：提前请求会拿到旧数字，导致角标总是"差一封"。
+      emailStore.refreshUnread(0)
+      // 请求期间切换到另一封未读邮件时，那次标记会被 readRequesting 挡掉，这里补一次。
+      tryMarkRead()
+    })
 }
 
 watch(
@@ -666,9 +671,10 @@ async function toggleThreadMessage(message) {
   await ensureMessageDetail(message)
   if (message.unread === EmailUnreadEnum.UNREAD) {
     message.unread = EmailUnreadEnum.READ
-    emailRead([message.emailId]).catch(e => console.error(e))
     emailStore.markListRead(message.emailId)
-    emailStore.refreshUnread()
+    emailRead([message.emailId])
+      .catch(e => console.error(e))
+      .finally(() => emailStore.refreshUnread(0))
   }
 }
 
@@ -720,7 +726,7 @@ function markUnread() {
       emailStore.detailMap[current.emailId].unread = EmailUnreadEnum.UNREAD
     }
     emailStore.markListUnread(current.emailId)
-    emailStore.refreshUnread()
+    emailStore.refreshUnread(0)
     ElMessage({ message: t('markAsUnreadSuccess'), type: 'success', plain: true })
     router.back()
   }).catch(e => console.error(e))
@@ -741,7 +747,7 @@ function toggleArchive() {
       plain: true
     })
     emailStore.emailScroll?.refreshList?.()
-    emailStore.refreshUnread()
+    emailStore.refreshUnread(0)
     router.back()
   }).catch(e => console.error(e))
 }
@@ -993,6 +999,7 @@ const handleRestore = () => {
     emailStore.trashScroll?.deleteEmail?.([emailId])
     emailStore.emailScroll?.refreshList?.()
     emailStore.sendScroll?.refreshList?.()
+    emailStore.refreshUnread(0)
     router.back()
   })
 }
@@ -1011,6 +1018,7 @@ const handleDelete = () => {
           plain: true,
         })
         emailStore.deleteIds = [email.value.emailId]
+        emailStore.refreshUnread(0)
         router.back()
       })
     })
@@ -1030,6 +1038,7 @@ const handleDelete = () => {
           plain: true,
         })
         emailStore.deleteIds = [email.value.emailId]
+        emailStore.refreshUnread(0)
       })
     } else {
       allEmailDelete(email.value.emailId).then(() => {
@@ -1039,6 +1048,7 @@ const handleDelete = () => {
           plain: true,
         })
         emailStore.deleteIds = [email.value.emailId]
+        emailStore.refreshUnread(0)
       })
     }
 

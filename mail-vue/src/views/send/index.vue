@@ -52,6 +52,8 @@ watch(
 function jumpContent(email) {
   emailStore.contentData.email = emailStore.toContentEmail(email)
   emailStore.contentData.delType = 'logic'
+  // 已发送邮件不存在未读概念，显式关闭，避免沿用上一次浏览遗留的状态。
+  emailStore.contentData.showUnread = false
   emailStore.contentData.showStar = true
   emailStore.contentData.showReply = true
   router.push({name: 'content', params: {mailbox: 'sent'}})
