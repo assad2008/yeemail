@@ -1,9 +1,9 @@
 <template>
-  <div v-for="item in rows" :key="item" style="background: var(--el-bg-color)">
+  <div v-for="item in rows" :key="item" style="background: var(--email-read-background)">
     <div :class="'email-row ' + type">
       <el-checkbox disabled :class="props.type === 'all-email' ? 'all-email-checkbox' : 'checkbox'" />
       <div class="pc-star" v-if="showStar">
-        <Icon style="color: var(--el-border-color)" icon="solar:star-line-duotone" width="17" height="17"/>
+        <Icon style="color: var(--el-border-color)" icon="mdi:star-outline" width="18" height="18"/>
       </div>
       <div v-else class="star-spacer"></div>
       <div class="title title-column">
@@ -22,7 +22,7 @@
           <span class="phone-time">
             <el-skeleton animated>
               <template #template>
-                <el-skeleton-item variant="text" style="width: 46px; height: 13px;"/>
+                <el-skeleton-item variant="text" style="width: 44px; height: 12px;"/>
               </template>
             </el-skeleton>
           </span>
@@ -40,24 +40,24 @@
             <div class="user">
               <el-skeleton animated>
                 <template #template>
-                  <el-skeleton-item variant="text" style="width: 160px; height: 12px;"/>
+                  <el-skeleton-item variant="text" style="width: 150px; height: 11px;"/>
                 </template>
               </el-skeleton>
             </div>
             <div class="account">
               <el-skeleton animated>
                 <template #template>
-                  <el-skeleton-item variant="text" style="width: 160px; height: 12px;"/>
+                  <el-skeleton-item variant="text" style="width: 150px; height: 11px;"/>
                 </template>
               </el-skeleton>
             </div>
           </div>
         </div>
       </div>
-      <div class="email-right-skeleton" :style="showUserInfo ? 'align-self: flex-start; padding-top: 10px;' : ''">
+      <div class="email-right-skeleton" :style="showUserInfo ? 'align-self: flex-start; padding-top: 8px;' : ''">
         <el-skeleton animated>
           <template #template>
-            <el-skeleton-item variant="text" style="width: 52px; margin-right: 16px; height: 13px;"/>
+            <el-skeleton-item variant="text" style="width: 46px; margin-right: 16px; height: 12px;"/>
           </template>
         </el-skeleton>
       </div>
@@ -101,12 +101,12 @@ const props = defineProps({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  margin-right: 8px;
+  width: 28px;
+  margin-right: 10px;
 }
 
 .star-spacer {
-  width: 6px;
+  width: 8px;
 }
 
 :deep(.el-skeleton__item) {

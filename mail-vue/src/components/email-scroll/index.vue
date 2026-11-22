@@ -126,8 +126,8 @@
               :class="{ 'is-starred': item.isStar }"
               :aria-label="$t('star')"
             >
-              <Icon v-if="item.isStar" icon="fluent-color:star-16" width="18" height="18"/>
-              <Icon v-else icon="solar:star-line-duotone" width="17" height="17"/>
+              <Icon v-if="item.isStar" class="star-filled" icon="mdi:star" width="18" height="18"/>
+              <Icon v-else icon="mdi:star-outline" width="18" height="18"/>
             </button>
             <div v-else class="star-spacer"></div>
 
@@ -135,11 +135,11 @@
               <div class="email-sender" :class="{ 'has-status': showStatus }">
                 <div class="email-status" v-if="showStatus">
                   <el-tooltip v-if="item.statusIcon" effect="dark" :content="item.statusIcon.content">
-                    <Icon :icon="item.statusIcon.icon" :style="`color: ${item.statusIcon.color}`" width="18" height="18"/>
+                    <Icon :icon="item.statusIcon.icon" :style="`color: ${item.statusIcon.color}`" width="15" height="15"/>
                   </el-tooltip>
                   <div class="del-status" v-if="item.isDel && item.status !== 6 && !isTrash">
                     <el-tooltip effect="dark" :content="item.isDelContent">
-                      <Icon class="icon" icon="mdi:email-remove" width="18" height="18"/>
+                      <Icon class="icon" icon="mdi:email-remove" width="15" height="15"/>
                     </el-tooltip>
                   </div>
                 </div>
@@ -153,7 +153,7 @@
                     {{ item.threadCount }}
                   </span>
                   <span class="mobile-star-badge">
-                    <Icon v-if="item.isStar" icon="fluent-color:star-16" width="16" height="16"/>
+                    <Icon v-if="item.isStar" class="star-filled" icon="mdi:star" width="16" height="16"/>
                   </span>
                 </span>
                 <span class="phone-time">{{ item.formatCreateTime }}</span>
@@ -161,55 +161,66 @@
 
               <div class="email-body-col">
                 <div class="email-text">
-                  <span class="email-subject">
-                    <span class="unread" v-if="!isMobile && (item.unread === EmailUnreadEnum.UNREAD && showUnread)" />
+                  <div
+                    class="inline-badges"
+                    v-if="(showLabels && (item.folder || item.labels?.length)) || item.code || aiOf(item)?.phishingRisk === 'danger' || aiOf(item)?.phishingRisk === 'caution'"
+                  >
+                    <span class="folder-chip" v-if="showLabels && item.folder">
+                      <Icon icon="mdi:folder-outline" width="11" height="11" />
+                      <span class="chip-text">{{ item.folder.name }}</span>
+                    </span>
+                    <span
+                      class="label-chip"
+                      v-for="label in (showLabels ? (item.labels || []).slice(0, 3) : [])"
+                      :key="label.labelId"
+                      :style="{ '--chip-color': label.color || 'var(--el-color-primary)' }"
+                    >
+                      <span class="chip-text">{{ label.name }}</span>
+                    </span>
+                    <span class="label-more" v-if="showLabels && (item.labels || []).length > 3">+{{ item.labels.length - 3 }}</span>
                     <span v-if="item.code" class="code-tag" :title="$t('copyCode')" @click.stop="copyCode(item.code)">
                       {{ t('codeLabel') }}{{ item.code }}
                     </span>
+                    <span v-if="aiOf(item)?.phishingRisk === 'danger'" class="ai-risk-tag">{{ $t('aiRiskShort') }}</span>
+                    <span v-else-if="aiOf(item)?.phishingRisk === 'caution'" class="ai-risk-tag caution">{{ $t('aiCautionShort') }}</span>
+                  </div>
+
+                  <div class="subject-snippet">
                     <span class="subject-text">
                       <slot name="subject" :email="item">
                         <span v-html="item.subjectHtml"></span>
                       </slot>
                     </span>
-                  </span>
-                  <div v-if="aiOf(item)?.summary" class="ai-summary-line">
-                    <Icon icon="mdi:creation" width="12" height="12" />
-                    <span class="ai-summary-text">{{ aiOf(item).summary }}</span>
-                    <span v-if="aiOf(item).phishingRisk === 'danger'" class="ai-risk-tag">{{ $t('aiRiskShort') }}</span>
-                    <span v-else-if="aiOf(item).phishingRisk === 'caution'" class="ai-risk-tag caution">{{ $t('aiCautionShort') }}</span>
+                    <span v-if="aiOf(item)?.summary" class="snippet-wrap ai-snippet">
+                      <span class="snippet-sep"> - </span>
+                      <Icon class="ai-sparkle-icon" icon="mdi:creation" width="12" height="12" />
+                      <span class="email-content">{{ aiOf(item).summary }}</span>
+                    </span>
+                    <span v-else-if="hasSnippet(item)" class="snippet-wrap">
+                      <span class="snippet-sep"> - </span>
+                      <span class="email-content" v-html="item.listHtml"></span>
+                    </span>
                   </div>
-                  <span class="email-content" v-html="item.listHtml"></span>
-                </div>
-
-                <div class="row-labels" v-if="showLabels && (item.folder || item.labels?.length)">
-                  <span class="folder-chip" v-if="item.folder">
-                    <Icon icon="mdi:folder-outline" width="11" height="11" />
-                    {{ item.folder.name }}
-                  </span>
-                  <span class="label-chip" v-for="label in (item.labels || []).slice(0, 3)" :key="label.labelId">
-                    <span class="chip-dot" :style="{ background: label.color || 'var(--el-color-primary)' }"></span>{{ label.name }}
-                  </span>
-                  <span class="label-more" v-if="(item.labels || []).length > 3">+{{ item.labels.length - 3 }}</span>
                 </div>
 
                 <div class="user-info" v-if="showUserInfo">
                   <div class="user">
-                    <Icon icon="mynaui:user" width="15" height="15"/>
+                    <Icon icon="mynaui:user" width="14" height="14"/>
                     <span v-html="item.userEmailHtml"></span>
                   </div>
                   <div class="account">
-                    <Icon icon="mdi-light:email" width="15" height="15"/>
+                    <Icon icon="mdi-light:email" width="14" height="14"/>
                     <span v-html="item.accountEmailHtml"></span>
                   </div>
                 </div>
               </div>
             </div>
 
-            <div class="email-right" :style="showUserInfo ? 'align-self: start; padding-top: 2px;' : ''">
+            <div class="email-right" :style="showUserInfo ? 'align-self: start; padding-top: 8px;' : ''">
               <span class="thread-unread" v-if="item.threadCount > 1 && item.threadUnread > 0">{{ item.threadUnread }}</span>
               <span class="email-time">{{ item.formatCreateTime }}</span>
               <div
-                v-if="props.type !== 'draft' && selectedCount === 0 && ((showUnread && item.unread === EmailUnreadEnum.UNREAD) || canQuickDelete)"
+                v-if="props.type !== 'draft' && selectedCount === 0 && hasRowQuickActions"
                 class="row-quick-actions"
                 @click.stop
               >
@@ -224,13 +235,13 @@
                   </button>
                 </el-tooltip>
                 <el-tooltip
-                  v-if="showUnread && item.unread === EmailUnreadEnum.UNREAD"
-                  :content="$t('markAsRead')"
+                  v-if="canArchive"
+                  :content="props.archivedMode ? $t('unarchive') : $t('archive')"
                   placement="top"
                   :show-after="350"
                 >
-                  <button type="button" class="quick-btn" @click="emailRead(item)" :aria-label="$t('markAsRead')">
-                    <Icon icon="fluent:mail-read-20-regular" width="17" height="17" />
+                  <button type="button" class="quick-btn" @click="archiveRows([item])" :aria-label="props.archivedMode ? $t('unarchive') : $t('archive')">
+                    <Icon :icon="props.archivedMode ? 'mdi:archive-arrow-up-outline' : 'mdi:archive-arrow-down-outline'" width="17" height="17" />
                   </button>
                 </el-tooltip>
                 <el-tooltip
@@ -240,7 +251,27 @@
                   :show-after="350"
                 >
                   <button type="button" class="quick-btn quick-btn-danger" @click="rightDelete(item)" :aria-label="isTrash ? $t('deletePermanently') : $t('delete')">
-                    <Icon :icon="isTrash ? 'mdi:delete-forever-outline' : 'uiw:delete'" width="14" height="14" />
+                    <Icon :icon="isTrash ? 'mdi:delete-forever-outline' : 'mdi:trash-can-outline'" width="17" height="17" />
+                  </button>
+                </el-tooltip>
+                <el-tooltip
+                  v-if="canQuickRead && item.unread === EmailUnreadEnum.UNREAD"
+                  :content="$t('markAsRead')"
+                  placement="top"
+                  :show-after="350"
+                >
+                  <button type="button" class="quick-btn" @click="emailRead(item, 1)" :aria-label="$t('markAsRead')">
+                    <Icon icon="mdi:email-open-outline" width="17" height="17" />
+                  </button>
+                </el-tooltip>
+                <el-tooltip
+                  v-else-if="canQuickRead"
+                  :content="$t('markAsUnread')"
+                  placement="top"
+                  :show-after="350"
+                >
+                  <button type="button" class="quick-btn" @click="emailRead(item, 0)" :aria-label="$t('markAsUnread')">
+                    <Icon icon="mdi:email-mark-as-unread" width="17" height="17" />
                   </button>
                 </el-tooltip>
               </div>
@@ -562,6 +593,13 @@ const isTrash = computed(() => props.type === 'trash');
 const canQuickDelete = computed(() => props.type === 'all-email' || hasPerm('email:delete'));
 const canArchive = computed(() => typeof props.emailArchive === 'function' && ['email', 'star', 'archive', 'label'].includes(props.type));
 const canLabel = computed(() => ['email', 'star', 'archive', 'label'].includes(props.type));
+const canQuickRead = computed(() => typeof props.emailRead === 'function' && !isTrash.value && props.showUnread && hasPerm('email:delete'));
+const hasRowQuickActions = computed(() => (isTrash.value && hasPerm('email:delete')) || canArchive.value || canQuickDelete.value || canQuickRead.value);
+
+function hasSnippet(item) {
+  const raw = item?.listText || item?.text || '';
+  return Boolean(String(raw).trim());
+}
 const labelDialogShow = ref(false)
 const labelDialogMode = ref('label')
 const labelTarget = ref({ emailIds: [], threadKeys: [] })
@@ -643,12 +681,12 @@ const list = computed(() => {
 
 const itemHeight = computed(() => {
   if (props.type === 'all-email') {
-    return isMobile.value ? 132 : 70;
+    return isMobile.value ? 124 : 60;
   }
   if (props.showLabels) {
-    return isMobile.value ? 96 : 64;
+    return isMobile.value ? 90 : 40;
   }
-  return isMobile.value ? 84 : 52;
+  return isMobile.value ? 76 : 40;
 })
 
 watch(emailList, () => {
@@ -1339,9 +1377,9 @@ function renderHighlight(value) {
   display: flex;
   align-items: center;
   height: 44px;
-  padding: 0 14px 0 16px;
-  gap: 10px;
-  box-shadow: var(--header-actions-border);
+  padding: 0 14px;
+  gap: 8px;
+  box-shadow: inset 0 -1px 0 0 var(--email-row-divider);
   background: var(--el-bg-color);
 
   .header-check {
@@ -1352,7 +1390,7 @@ function renderHighlight(value) {
   .header-left {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     flex: 1;
     min-width: 0;
   }
@@ -1364,7 +1402,7 @@ function renderHighlight(value) {
     flex-shrink: 0;
 
     .email-count {
-      font-size: 12.5px;
+      font-size: 12px;
       color: var(--secondary-text-color);
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
@@ -1373,23 +1411,18 @@ function renderHighlight(value) {
 }
 
 .action-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-
-  &.is-active {
-    background: var(--base-fill);
-    color: var(--el-color-primary);
-  }
-  color: var(--regular-text-color);
+  color: var(--email-row-icon-color);
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 
   &:hover {
-    background: var(--base-fill);
+    background: var(--email-row-action-hover);
     color: var(--el-text-color-primary);
   }
 
@@ -1427,7 +1460,7 @@ function renderHighlight(value) {
 .selected-pill {
   font-size: 12px;
   font-weight: 600;
-  padding: 3px 9px;
+  padding: 2px 9px;
   border-radius: 999px;
   background: var(--el-color-primary-light-9);
   color: var(--el-color-primary);
@@ -1439,6 +1472,7 @@ function renderHighlight(value) {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  background: var(--email-read-background);
 
   .virtual {
     will-change: scroll-position;
@@ -1450,32 +1484,36 @@ function renderHighlight(value) {
     align-items: center;
     height: 100%;
     width: 100%;
+    background: var(--el-bg-color);
   }
 
   .noLoading {
     display: flex;
     justify-content: center;
     align-items: center;
-    padding: 18px 0 24px;
-    font-size: 12.5px;
+    padding: 16px 0 22px;
+    font-size: 12px;
     color: var(--secondary-text-color);
   }
 }
 
 :deep(.email-row) {
+  --row-bg: var(--email-read-background);
   display: flex;
   padding: 0;
   justify-content: space-between;
-  box-shadow: var(--header-actions-border);
+  background-color: var(--row-bg);
+  box-shadow: inset 0 -1px 0 0 var(--email-row-divider);
   cursor: pointer;
   align-items: center;
   position: relative;
-  transition: background-color 0.14s ease;
-  height: 52px;
+  z-index: 0;
+  transition: box-shadow 0.12s ease, background-color 0.12s ease;
+  height: 40px;
 
   @media (max-width: 1366px) {
-    height: 84px;
-    padding: 10px 0;
+    height: 76px;
+    padding: 8px 0;
   }
 
   @media (pointer: coarse) {
@@ -1483,53 +1521,72 @@ function renderHighlight(value) {
   }
 
   &.has-labels {
-    height: 64px;
+    height: 40px;
 
     @media (max-width: 1366px) {
-      height: 96px;
-      padding: 10px 0;
+      height: 90px;
+      padding: 8px 0;
     }
   }
 
   &.all-email {
-    height: 70px;
+    height: 60px;
     @media (max-width: 1366px) {
-      height: 132px;
-      padding: 10px 0;
+      height: 124px;
+      padding: 8px 0;
     }
   }
 
   &.is-unread {
-    background-color: var(--email-unread-background);
+    --row-bg: var(--email-unread-background);
 
     .email-sender .name,
-    .email-subject .subject-text,
+    .subject-text,
     .email-time {
+      font-weight: 700;
+      color: var(--el-text-color-primary);
+    }
+
+    .email-sender .phone-time {
       font-weight: 600;
       color: var(--el-text-color-primary);
     }
   }
 
-  .checkbox {
+  .checkbox,
+  .all-email-checkbox {
     display: flex;
-    padding-left: 16px;
-    padding-right: 12px;
+    padding-left: 14px;
+    padding-right: 6px;
     justify-content: center;
+    height: auto;
+    opacity: 0.45;
+    transition: opacity 0.12s ease;
+
+    .el-checkbox__inner {
+      background-color: transparent;
+      border-color: var(--email-row-icon-color);
+    }
+
+    &.is-checked {
+      opacity: 1;
+
+      .el-checkbox__inner {
+        background-color: var(--el-color-primary);
+        border-color: var(--el-color-primary);
+      }
+    }
   }
 
   .all-email-checkbox {
-    display: flex;
-    padding-left: 16px;
-    padding-right: 14px;
-    justify-content: center;
     @media (min-width: 1367px) {
       align-self: flex-start;
-      padding-top: 10px;
+      padding-top: 11px;
     }
   }
 
   .star-spacer {
-    width: 6px;
+    width: 8px;
     flex-shrink: 0;
   }
 
@@ -1537,19 +1594,19 @@ function renderHighlight(value) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
-    margin-right: 8px;
-    border-radius: 7px;
-    color: var(--secondary-text-color);
-    opacity: 0.6;
+    width: 28px;
+    height: 28px;
+    margin-right: 10px;
+    border-radius: 50%;
+    color: var(--email-row-icon-color);
+    opacity: 0.4;
     cursor: pointer;
     flex-shrink: 0;
-    transition: opacity 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+    transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
 
     &:hover {
       opacity: 1;
-      background: var(--base-fill);
+      background: var(--email-row-action-hover);
     }
 
     &.is-starred {
@@ -1561,10 +1618,14 @@ function renderHighlight(value) {
     }
   }
 
+  .star-filled {
+    color: #f4b400;
+  }
+
   .title-column {
     @media (max-width: 1366px) {
       grid-template-columns: 1fr !important;
-      gap: 4px !important;
+      gap: 3px !important;
     }
   }
 
@@ -1572,24 +1633,25 @@ function renderHighlight(value) {
     flex: 1;
     min-width: 0;
     display: grid;
-    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-columns: 188px minmax(0, 1fr);
     align-items: center;
-    column-gap: 14px;
+    column-gap: 12px;
 
     @media (max-width: 1366px) {
+      padding-left: 4px;
       padding-right: 14px;
       grid-template-columns: 1fr;
-      gap: 4px;
+      gap: 3px;
     }
 
     .email-sender {
-      color: var(--regular-text-color);
+      color: var(--el-text-color-primary);
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto;
       align-items: center;
 
       &.has-status {
-        gap: 8px;
+        gap: 6px;
       }
 
       .email-status {
@@ -1601,9 +1663,10 @@ function renderHighlight(value) {
       .name {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 5px;
         min-width: 0;
         font-size: 13.5px;
+        line-height: 20px;
 
         .name-inner {
           display: inline-flex;
@@ -1632,23 +1695,18 @@ function renderHighlight(value) {
         .thread-count {
           display: inline-flex;
           align-items: center;
-          justify-content: center;
-          min-width: 17px;
-          height: 16px;
-          padding: 0 4px;
-          border-radius: 8px;
-          background: var(--base-fill);
-          color: var(--secondary-text-color);
-          font-size: 11px;
-          font-weight: 600;
+          color: var(--email-scroll-content-color);
+          font-size: 12px;
+          font-weight: 400;
           flex-shrink: 0;
+          font-variant-numeric: tabular-nums;
         }
 
         .name-skeleton {
-          width: 140px;
-          height: 14px;
+          width: 128px;
+          height: 13px;
           @media (max-width: 767px) {
-            width: 120px;
+            width: 112px;
           }
         }
       }
@@ -1656,7 +1714,7 @@ function renderHighlight(value) {
       .phone-time {
         font-weight: 400;
         font-size: 12px;
-        color: var(--secondary-text-color);
+        color: var(--email-scroll-content-color);
         white-space: nowrap;
         margin-left: 8px;
         font-variant-numeric: tabular-nums;
@@ -1670,69 +1728,22 @@ function renderHighlight(value) {
       min-width: 0;
     }
 
-    .row-labels {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-top: 4px;
-      overflow: hidden;
-      white-space: nowrap;
-
-      @media (max-width: 1366px) {
-        margin-top: 2px;
-      }
-
-      .folder-chip,
-      .label-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        max-width: 120px;
-        padding: 1px 6px;
-        border-radius: 5px;
-        font-size: 11px;
-        line-height: 15px;
-        color: var(--secondary-text-color);
-        background: var(--base-fill);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        flex-shrink: 0;
-      }
-
-      .folder-chip {
-        color: var(--el-color-warning);
-      }
-
-      .chip-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        flex-shrink: 0;
-      }
-
-      .label-more {
-        font-size: 11px;
-        color: var(--secondary-text-color);
-        flex-shrink: 0;
-      }
-    }
-
     .email-text-skeleton {
       .text-skeleton-one {
-        width: 78%;
-        height: 14px;
+        width: 72%;
+        height: 13px;
         @media (max-width: 1366px) {
-          width: 45%;
+          width: 52%;
         }
         @media (max-width: 767px) {
-          width: 72%;
+          width: 74%;
         }
       }
 
       .text-skeleton-two {
         width: min(280px, 100%);
-        height: 13px;
-        margin-top: 6px;
+        height: 12px;
+        margin-top: 5px;
         @media (min-width: 1367px) {
           display: none;
         }
@@ -1746,7 +1757,8 @@ function renderHighlight(value) {
       display: flex;
       align-items: center;
       min-width: 0;
-      gap: 8px;
+      gap: 6px;
+      line-height: 20px;
 
       @media (max-width: 1366px) {
         flex-direction: column;
@@ -1754,59 +1766,158 @@ function renderHighlight(value) {
         gap: 2px;
       }
 
-      .email-subject {
+      .inline-badges {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
+        flex-shrink: 0;
+        max-width: 36%;
         overflow: hidden;
+
+        @media (max-width: 1366px) {
+          max-width: 100%;
+          flex-wrap: nowrap;
+        }
+      }
+
+      .folder-chip,
+      .label-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        max-width: 108px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 3px;
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 18px;
+        flex-shrink: 0;
         white-space: nowrap;
-        min-width: 0;
-        flex: 0 1 auto;
-        font-size: 13.5px;
-        color: var(--el-text-color-primary);
+        overflow: hidden;
+
+        .chip-text {
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+      }
+
+      .label-chip {
+        background: color-mix(in srgb, var(--chip-color, var(--el-color-primary)) 16%, transparent);
+        color: color-mix(in srgb, var(--chip-color, var(--el-color-primary)) 82%, var(--el-text-color-primary));
+      }
+
+      .folder-chip {
+        background: color-mix(in srgb, var(--el-color-warning) 16%, transparent);
+        color: color-mix(in srgb, var(--el-color-warning) 80%, var(--el-text-color-primary));
+      }
+
+      .label-more {
+        font-size: 11px;
+        color: var(--email-scroll-content-color);
+        flex-shrink: 0;
       }
 
       .code-tag {
         flex: 0 0 auto;
-        max-width: 170px;
-        padding: 1px 7px;
-        border-radius: 6px;
+        max-width: 150px;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 3px;
         background: var(--code-tag-bg);
         border: 1px solid var(--code-tag-border);
         color: var(--code-tag-color);
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 600;
-        line-height: 1.4;
+        line-height: 16px;
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
         cursor: pointer;
-        transition: filter 0.15s ease;
+        transition: filter 0.14s ease;
 
         &:hover {
           filter: brightness(0.95);
         }
       }
 
-      .subject-text {
-        overflow: hidden;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-        min-width: 0;
+      .ai-risk-tag {
+        flex-shrink: 0;
+        height: 18px;
+        line-height: 18px;
+        padding: 0 5px;
+        border-radius: 3px;
+        font-size: 10.5px;
+        font-weight: 600;
+        background: color-mix(in srgb, var(--el-color-danger) 14%, transparent);
+        color: var(--el-color-danger);
+
+        &.caution {
+          background: color-mix(in srgb, var(--el-color-warning) 16%, transparent);
+          color: var(--el-color-warning);
+        }
       }
 
-      .email-content {
+      .subject-snippet {
         flex: 1 1 0;
         min-width: 0;
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
-        font-size: 13px;
+        font-size: 13.5px;
         color: var(--email-scroll-content-color);
 
         @media (max-width: 1366px) {
-          flex: none;
+          display: flex;
+          flex-direction: column;
+          white-space: normal;
+          gap: 1px;
         }
+      }
+
+      .subject-text {
+        color: var(--el-text-color-primary);
+        font-weight: 400;
+
+        @media (max-width: 1366px) {
+          display: block;
+          overflow: hidden;
+          white-space: nowrap;
+          text-overflow: ellipsis;
+        }
+      }
+
+      .snippet-wrap {
+        font-weight: 400;
+        color: var(--email-scroll-content-color);
+
+        @media (max-width: 1366px) {
+          display: block;
+          overflow: hidden;
+          white-space: nowrap;
+          text-overflow: ellipsis;
+          font-size: 12.5px;
+        }
+      }
+
+      .snippet-sep {
+        color: var(--email-scroll-content-color);
+
+        @media (max-width: 1366px) {
+          display: none;
+        }
+      }
+
+      .ai-sparkle-icon {
+        display: inline-block;
+        vertical-align: -1.5px;
+        margin-right: 3px;
+        color: var(--el-color-primary);
+      }
+
+      .email-content {
+        font-size: 13px;
+        color: var(--email-scroll-content-color);
       }
     }
 
@@ -1814,9 +1925,9 @@ function renderHighlight(value) {
       display: flex;
       flex-wrap: wrap;
       column-gap: 14px;
-      row-gap: 2px;
-      margin-top: 4px;
-      font-size: 12px;
+      row-gap: 1px;
+      margin-top: 2px;
+      font-size: 11.5px;
       color: var(--secondary-text-color);
       @media (max-width: 1366px) {
         flex-direction: column;
@@ -1846,13 +1957,14 @@ function renderHighlight(value) {
     position: relative;
     text-align: right;
     font-size: 12px;
-    color: var(--secondary-text-color);
+    color: var(--email-scroll-content-color);
     white-space: nowrap;
     display: flex;
     padding-left: 14px;
     align-items: center;
     justify-content: flex-end;
-    min-width: 78px;
+    min-width: 76px;
+    flex-shrink: 0;
     font-variant-numeric: tabular-nums;
 
     .thread-unread {
@@ -1877,40 +1989,41 @@ function renderHighlight(value) {
 
   .row-quick-actions {
     position: absolute;
-    right: 12px;
+    right: 8px;
     top: 50%;
     transform: translateY(-50%);
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
+    padding-left: 22px;
+    background: linear-gradient(to right, transparent 0%, var(--row-bg) 20px, var(--row-bg) 100%);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.14s ease;
+    transition: opacity 0.12s ease;
+    z-index: 3;
   }
 
   .quick-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--regular-text-color);
-    background: var(--el-bg-color);
-    border: 1px solid var(--light-border-color);
+    color: var(--email-row-icon-color);
+    background: transparent;
+    border: none;
     cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    transition: background-color 0.12s ease, color 0.12s ease;
 
     &:hover {
-      color: var(--el-color-primary);
-      border-color: var(--el-color-primary-light-7);
-      background: var(--el-color-primary-light-9);
+      color: var(--el-text-color-primary);
+      background: var(--email-row-action-hover);
     }
 
     &.quick-btn-danger:hover {
       color: #ef4444;
-      border-color: rgba(239, 68, 68, 0.35);
-      background: rgba(239, 68, 68, 0.08);
+      background: rgba(239, 68, 68, 0.1);
     }
   }
 
@@ -1922,10 +2035,16 @@ function renderHighlight(value) {
 
   @media (hover: hover) {
     &:hover {
-      background-color: var(--email-hover-background);
+      z-index: 2;
+      box-shadow: var(--email-row-hover-shadow);
+
+      .checkbox,
+      .all-email-checkbox {
+        opacity: 0.92;
+      }
 
       .pc-star {
-        opacity: 1;
+        opacity: 0.88;
       }
 
       .row-quick-actions {
@@ -1933,7 +2052,8 @@ function renderHighlight(value) {
         pointer-events: auto;
       }
 
-      &:has(.row-quick-actions .quick-btn) .email-time {
+      &:has(.row-quick-actions .quick-btn) .email-time,
+      &:has(.row-quick-actions .quick-btn) .thread-unread {
         opacity: 0;
       }
     }
@@ -1941,20 +2061,25 @@ function renderHighlight(value) {
 
   &.right-checked,
   &.right-checked:hover {
-    background-color: var(--email-right-click-background);
+    --row-bg: var(--email-right-click-background);
   }
 
   &[data-checked="true"],
   &[data-checked="true"]:hover,
   &.right-checked[data-checked="true"],
   &.right-checked[data-checked="true"]:hover {
-    background-color: var(--email-checked-background);
+    --row-bg: var(--email-checked-background);
+
+    .checkbox,
+    .all-email-checkbox {
+      opacity: 1;
+    }
   }
 }
 
 .email-time {
   padding-right: v-bind(timePaddingRight);
-  transition: opacity 0.14s ease;
+  transition: opacity 0.12s ease;
 }
 
 .del-status {
@@ -1979,7 +2104,7 @@ function renderHighlight(value) {
   height: 7px;
   width: 7px;
   background: var(--el-color-primary);
-  margin-right: 4px;
+  margin-right: 5px;
   border-radius: 50%;
   display: inline-block;
   flex-shrink: 0;
@@ -1992,34 +2117,4 @@ ul {
 }
 </style>
 
-<style scoped lang="scss">
-.ai-summary-line {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 2px;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
 
-  .ai-summary-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .ai-risk-tag {
-    flex-shrink: 0;
-    padding: 0 5px;
-    border-radius: 999px;
-    font-size: 10.5px;
-    background: color-mix(in srgb, var(--el-color-danger) 12%, transparent);
-    color: var(--el-color-danger);
-
-    &.caution {
-      background: color-mix(in srgb, var(--el-color-warning) 15%, transparent);
-      color: var(--el-color-warning);
-    }
-  }
-}
-</style>
