@@ -24,6 +24,9 @@ id = "2io01d4b299e481b9de060ece9e7785c"
 
 #[ai]
 #binding = "ai"
+#[[vectorize]]
+#binding = "VECTOR_INDEX"
+#index_name = "cloud-mail-ai"
 
 [assets]
 binding = "assets"

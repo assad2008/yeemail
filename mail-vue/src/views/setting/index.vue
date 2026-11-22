@@ -240,14 +240,27 @@
           <div class="rule-form-block">
             <div class="rule-form-label">{{ $t('ruleConditions') }}</div>
             <div class="rule-line" v-for="(item, index) in ruleForm.conditions" :key="'c' + index">
-              <el-select v-model="item.field" class="rule-field">
+              <el-select v-model="item.field" class="rule-field" @change="onRuleFieldChange(item)">
                 <el-option v-for="field in ruleFields" :key="field.value" :value="field.value" :label="field.label" />
               </el-select>
               <el-input v-if="item.field === 'header'" v-model="item.headerName" class="rule-header" :placeholder="$t('headerName')" />
-              <el-select v-model="item.op" class="rule-op">
-                <el-option v-for="op in ruleOps" :key="op.value" :value="op.value" :label="op.label" />
-              </el-select>
-              <el-input v-if="item.op !== 'exists'" v-model="item.value" class="rule-value" :placeholder="$t('ruleValue')" />
+              <template v-if="item.field === 'aiCategory'">
+                <el-select v-model="item.value" class="rule-op">
+                  <el-option value="*" :label="$t('aiCategoryAny')" />
+                  <el-option value="security" :label="$t('aiCategorySecurity')" />
+                  <el-option value="billing" :label="$t('aiCategoryBilling')" />
+                  <el-option value="notification" :label="$t('aiCategoryNotification')" />
+                  <el-option value="personal" :label="$t('aiCategoryPersonal')" />
+                  <el-option value="promo" :label="$t('aiCategoryPromo')" />
+                  <el-option value="spam" :label="$t('aiCategorySpam')" />
+                </el-select>
+              </template>
+              <template v-else>
+                <el-select v-model="item.op" class="rule-op">
+                  <el-option v-for="op in ruleOps" :key="op.value" :value="op.value" :label="op.label" />
+                </el-select>
+                <el-input v-if="item.op !== 'exists'" v-model="item.value" class="rule-value" :placeholder="$t('ruleValue')" />
+              </template>
               <el-button link type="danger" @click="ruleForm.conditions.splice(index, 1)">{{ $t('delete') }}</el-button>
             </div>
             <el-button link type="primary" @click="addCondition">+ {{ $t('addCondition') }}</el-button>
@@ -260,6 +273,7 @@
                 <el-option value="forward" :label="$t('forward')" />
                 <el-option value="delete" :label="$t('delete')" />
                 <el-option value="markRead" :label="$t('markAsRead')" />
+                <el-option value="archive" :label="$t('archive')" />
               </el-select>
               <el-input v-if="item.type === 'forward'" v-model="item.value" class="rule-value" :placeholder="$t('forwardTo')" />
               <el-button link type="danger" @click="ruleForm.actions.splice(index, 1)">{{ $t('delete') }}</el-button>
@@ -394,7 +408,8 @@ const ruleFields = computed(() => [
   { value: 'to', label: t('fieldTo') },
   { value: 'subject', label: t('fieldSubject') },
   { value: 'text', label: t('fieldText') },
-  { value: 'header', label: t('fieldHeader') }
+  { value: 'header', label: t('fieldHeader') },
+  { value: 'aiCategory', label: t('fieldAiCategory') }
 ])
 
 const ruleOps = computed(() => [
@@ -404,6 +419,28 @@ const ruleOps = computed(() => [
   { value: 'endsWith', label: t('opEndsWith') },
   { value: 'exists', label: t('opExists') }
 ])
+
+// AI 分类只做枚举匹配，切到该字段时固定 equals，避免用户配出无效组合。
+function onRuleFieldChange(item) {
+  if (item.field === 'aiCategory') {
+    item.op = 'equals'
+    if (!item.value) {
+      item.value = '*'
+    }
+  }
+}
+
+function categoryLabel(value) {
+  const keys = {
+    security: 'aiCategorySecurity',
+    billing: 'aiCategoryBilling',
+    notification: 'aiCategoryNotification',
+    personal: 'aiCategoryPersonal',
+    promo: 'aiCategoryPromo',
+    spam: 'aiCategorySpam'
+  }
+  return t(keys[value] || 'aiCategoryAny')
+}
 
 onMounted(() => {
   loadRules()
@@ -503,7 +540,8 @@ function fieldLabel(condition) {
     fromName: 'fieldFromName',
     to: 'fieldTo',
     subject: 'fieldSubject',
-    text: 'fieldText'
+    text: 'fieldText',
+    aiCategory: 'fieldAiCategory'
   }
   return t(keys[condition.field] || 'fieldSubject')
 }
@@ -526,13 +564,21 @@ function actionLabel(action) {
   if (action.type === 'delete') {
     return t('delete')
   }
+  if (action.type === 'archive') {
+    return t('archive')
+  }
   return t('markAsRead')
 }
 
 function ruleSummary(rule) {
   const join = rule.matchType === 'any' ? ' / ' : ' + '
   const conditions = (rule.conditions || [])
-      .map(condition => `${fieldLabel(condition)} ${opLabel(condition)}${condition.op === 'exists' ? '' : ' ' + (condition.value || '')}`)
+      .map(condition => {
+        const value = condition.field === 'aiCategory'
+            ? categoryLabel(condition.value)
+            : (condition.value || '')
+        return `${fieldLabel(condition)} ${opLabel(condition)}${condition.op === 'exists' ? '' : ' ' + value}`
+      })
       .join(join)
   const actions = (rule.actions || []).map(actionLabel).join(' + ')
   return `${conditions} → ${actions}`

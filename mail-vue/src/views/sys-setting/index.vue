@@ -423,6 +423,22 @@
             <div class="card-title">Workers AI</div>
             <div class="card-content">
               <div class="setting-item">
+                <div><span>{{ $t('aiSetting') }}</span></div>
+                <div class="forward">
+                  <span class="ai-current-provider">{{ aiProviderLabel }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openAiSetting">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div><span>{{ $t('aiInbound') }}</span></div>
+                <div>
+                  <el-switch @change="changeField('aiInboundSwitch', $event)" :before-change="beforeChange" :active-value="0" :inactive-value="1"
+                             v-model="setting.aiInboundSwitch"/>
+                </div>
+              </div>
+              <div class="setting-item">
                 <div><span>{{ $t('codeRecognition') }}</span></div>
                 <div>
                   <el-switch @change="changeField('aiCode', $event)" :before-change="beforeChange" :active-value="0" :inactive-value="1"
@@ -931,6 +947,77 @@ Authorization: &lt;secret&gt;</pre>
         </el-form>
         <el-button type="primary" style="width: 100%;" :loading="settingLoading" @click="saveAiCodeFilter">{{ $t('save') }}</el-button>
       </el-dialog>
+      <el-dialog v-model="aiSettingShow" class="forward-dialog" width="460px">
+        <template #header>
+          <div class="forward-head">
+            <span class="forward-set-title">{{ $t('aiSetting') }}</span>
+          </div>
+        </template>
+        <el-form label-position="top">
+          <el-form-item :label="$t('aiEngine')">
+            <el-select v-model="aiForm.provider" style="width: 100%">
+              <el-option :label="$t('aiProviderWorkers')" value="workers_ai"/>
+              <el-option :label="$t('aiProviderOpenai')" value="openai"/>
+            </el-select>
+          </el-form-item>
+          <el-alert v-if="aiForm.provider === 'workers_ai' && !setting.hasAiBinding" :title="$t('aiBindingMissing')"
+                    type="warning" :closable="false" show-icon style="margin-bottom: 12px"/>
+          <template v-if="aiForm.provider === 'openai'">
+            <el-form-item :label="$t('aiBaseUrl')">
+              <el-input v-model="aiForm.baseUrl" placeholder="https://api.deepseek.com/v1"/>
+            </el-form-item>
+            <el-form-item :label="$t('aiApiKey')">
+              <el-input v-model="aiForm.apiKey" type="password" show-password
+                        :placeholder="setting.aiApiKey || $t('aiKeyKeepHint')"/>
+            </el-form-item>
+          </template>
+          <el-form-item :label="$t('aiFastModel')">
+            <el-input v-model="aiForm.fastModel" placeholder="@cf/meta/llama-3.1-8b-instruct-fast"/>
+          </el-form-item>
+          <el-form-item :label="$t('aiSmartModel')">
+            <el-input v-model="aiForm.smartModel" :placeholder="aiForm.fastModel || $t('aiFastModel')"/>
+          </el-form-item>
+          <el-form-item :label="$t('aiInboundDailyLimit')">
+            <el-input-number v-model="aiForm.inboundDailyLimit" :min="0" :max="100000"/>
+          </el-form-item>
+          <el-form-item :label="$t('aiExcludeDomains')">
+            <el-input v-model="aiForm.excludeDomains" type="textarea" :rows="2" :placeholder="$t('aiExcludeHint')"/>
+          </el-form-item>
+          <el-divider/>
+          <el-form-item :label="$t('aiDigest')">
+            <el-switch v-model="aiForm.digestSwitch" :active-value="0" :inactive-value="1"/>
+          </el-form-item>
+          <el-form-item :label="$t('aiDigestHour')">
+            <el-input-number v-model="aiForm.digestHour" :min="0" :max="23"/>
+          </el-form-item>
+          <el-form-item :label="$t('aiSemantic')">
+            <el-switch v-model="aiForm.semanticSwitch" :active-value="0" :inactive-value="1"/>
+          </el-form-item>
+          <el-form-item :label="$t('aiApiKeys')">
+            <el-button size="small" @click="openKeyManage">{{ $t('aiManageKeys') }}</el-button>
+          </el-form-item>
+        </el-form>
+        <el-button type="primary" style="width: 100%;" :loading="settingLoading" @click="saveAiSetting">{{ $t('save') }}</el-button>
+      </el-dialog>
+      <el-dialog v-model="keyShow" :title="$t('aiApiKeys')" width="520px">
+        <el-alert :title="$t('aiMcpEndpoint') + ': ' + mcpEndpoint" type="info" :closable="false" class="mcp-endpoint"/>
+        <div class="key-create">
+          <el-input v-model="keyName" :placeholder="$t('aiKeyName')" maxlength="40" style="flex: 1"/>
+          <el-button type="primary" :loading="keyCreating" @click="createKey">{{ $t('aiCreateKey') }}</el-button>
+        </div>
+        <el-alert v-if="createdKey" :title="createdKey" type="success" :closable="false" class="created-key"/>
+        <div v-if="createdKey" class="key-tip">{{ $t('aiKeyOnce') }}</div>
+        <el-table v-if="keys.length" :data="keys" size="small" style="width: 100%; margin-top: 10px">
+          <el-table-column prop="name" :label="$t('aiKeyName')" min-width="100"/>
+          <el-table-column prop="prefix" label="Key" min-width="120"/>
+          <el-table-column prop="lastUsedTime" :label="$t('aiKeyLastUsed')" min-width="130"/>
+          <el-table-column width="70">
+            <template #default="{ row }">
+              <el-button link type="danger" @click="revokeKey(row)">{{ $t('delete') }}</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-dialog>
     </el-scrollbar>
   </div>
 </template>
@@ -947,6 +1034,7 @@ import {cvtR2Url, toOssDomain} from "@/utils/convert.js";
 import {storeToRefs} from "pinia";
 import {debounce} from 'lodash-es'
 import {isDomain, isEmail, isIpUrl} from "@/utils/verify-utils.js";
+import { aiKeys, aiCreateKey, aiRevokeKey } from "@/request/ai.js";
 import loading from "@/components/loading/index.vue";
 import {getTextWidth} from "@/utils/text.js";
 import {fileToBase64} from "@/utils/file-utils.js"
@@ -981,6 +1069,70 @@ const uiStore = useUiStore();
 const {settings: setting} = storeToRefs(settingStore);
 const editTitle = ref('')
 const settingLoading = ref(false)
+const aiSettingShow = ref(false)
+const aiForm = reactive({
+  provider: 'workers_ai',
+  baseUrl: '',
+  apiKey: '',
+  fastModel: '',
+  smartModel: '',
+  inboundDailyLimit: 300,
+  excludeDomains: '',
+  digestSwitch: 1,
+  digestHour: 8,
+  semanticSwitch: 1
+})
+const aiProviderLabel = computed(() => (
+  setting.value.aiProvider === 'openai' ? t('aiProviderOpenai') : t('aiProviderWorkers')
+))
+
+const keyShow = ref(false)
+const keys = ref([])
+const keyName = ref('')
+const keyCreating = ref(false)
+const createdKey = ref('')
+const mcpEndpoint = computed(() => `${window.location.origin}/api/mcp`)
+
+async function loadKeys() {
+  try {
+    keys.value = await aiKeys()
+  } catch (e) {
+    keys.value = []
+  }
+}
+
+function openKeyManage() {
+  createdKey.value = ''
+  keyName.value = ''
+  keyShow.value = true
+  loadKeys()
+}
+
+async function createKey() {
+  if (keyCreating.value) return
+  keyCreating.value = true
+  try {
+    const data = await aiCreateKey({ name: keyName.value })
+    createdKey.value = data?.key || ''
+    keyName.value = ''
+    await loadKeys()
+  } catch (e) {
+    ElMessage({ message: e?.message || String(e), type: 'error', plain: true })
+  } finally {
+    keyCreating.value = false
+  }
+}
+
+async function revokeKey(row) {
+  try {
+    await ElMessageBox.confirm(t('aiKeyRevokeConfirm'), t('confirm'), { type: 'warning' })
+    await aiRevokeKey(row.keyId)
+    await loadKeys()
+    ElMessage({ message: t('saveSuccessMsg'), type: 'success', plain: true })
+  } catch (e) {
+    // 用户取消
+  }
+}
 const clearS3Loading = ref(false)
 const loginOpacity = ref(0)
 const minEmailPrefix = ref(0)
@@ -1805,6 +1957,42 @@ function change(e) {
   editSetting(settingForm, false)
 }
 
+function openAiSetting() {
+  const value = setting.value || {}
+  aiForm.provider = value.aiProvider === 'openai' ? 'openai' : 'workers_ai'
+  aiForm.baseUrl = value.aiBaseUrl || ''
+  aiForm.apiKey = ''
+  aiForm.fastModel = value.aiFastModel || ''
+  aiForm.smartModel = value.aiSmartModel || ''
+  aiForm.inboundDailyLimit = Number.isFinite(Number(value.aiInboundDailyLimit)) ? Number(value.aiInboundDailyLimit) : 300
+  aiForm.excludeDomains = value.aiExcludeDomains || ''
+  aiForm.digestSwitch = Number(value.aiDigestSwitch) === 0 ? 0 : 1
+  aiForm.digestHour = Number.isFinite(Number(value.aiDigestHour)) ? Number(value.aiDigestHour) : 8
+  aiForm.semanticSwitch = Number(value.aiSemanticSwitch) === 0 ? 0 : 1
+  aiSettingShow.value = true
+}
+
+function saveAiSetting() {
+  const payload = {
+    aiProvider: aiForm.provider,
+    aiBaseUrl: String(aiForm.baseUrl || '').trim(),
+    aiFastModel: String(aiForm.fastModel || '').trim(),
+    aiSmartModel: String(aiForm.smartModel || '').trim(),
+    aiInboundDailyLimit: Number(aiForm.inboundDailyLimit) || 0,
+    aiExcludeDomains: aiForm.excludeDomains || '',
+    aiDigestSwitch: Number(aiForm.digestSwitch) === 0 ? 0 : 1,
+    aiDigestHour: Number(aiForm.digestHour) || 0,
+    aiSemanticSwitch: Number(aiForm.semanticSwitch) === 0 ? 0 : 1
+  }
+  // 空 key 不提交，避免把已保存的密钥清空。
+  const apiKey = String(aiForm.apiKey || '').trim()
+  if (apiKey) {
+    payload.aiApiKey = apiKey
+  }
+  aiSettingShow.value = false
+  editSetting(payload)
+}
+
 function changeField(key, value) {
   if (!settingReady.value || settingLoading.value) return
   setting.value[key] = value
@@ -1846,6 +2034,7 @@ function editSetting(settingForm, refreshStatus = true) {
     addS3Show.value = false
     emailPrefixShow.value = false
     aiCodeFilterShow.value = false
+    aiSettingShow.value = false
     autoCleanShow.value = false
     oauthSettingShow.value = false
   }).catch((e) => {
@@ -2471,5 +2660,34 @@ form .el-button {
 
 <style>
 .el-popper.is-dark {
+}
+</style>
+
+<style scoped lang="scss">
+.ai-current-provider {
+  margin-right: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.mcp-endpoint {
+  margin-bottom: 10px;
+  word-break: break-all;
+}
+
+.key-create {
+  display: flex;
+  gap: 8px;
+}
+
+.created-key {
+  margin-top: 10px;
+  word-break: break-all;
+}
+
+.key-tip {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

@@ -93,6 +93,12 @@ const en = {
 	notAdmin: 'The entered email is not an administrator email',
 	emailExistDatabase: 'Email already exists in the database',
 	notConfigOss: 'Object storage not configured',
+	aiDisabled: 'AI is disabled for this role',
+	aiQuotaLimit: 'Daily AI quota exceeded',
+	aiBaseUrlInvalid: 'Invalid AI base URL: only public https domains are allowed',
+	aiBaseUrlInsecure: 'AI base URL must use https',
+	aiUnavailable: 'AI service is temporarily unavailable, please retry later',
+	aiNoEventFound: 'No event time found in this email',
 	perms: {
 		"邮件": "Emails",
 		"邮件发送": "Send email",
@@ -126,6 +132,8 @@ const en = {
 		"系统设置": "System Settings",
 		"设置查看": "View Settings",
 		"设置修改": "Change Settings",
+		"AI 助手": "AI Assistant",
+		"AI 使用": "Use AI",
 		"发件重置": "Reset Send Count"
 	}
 };

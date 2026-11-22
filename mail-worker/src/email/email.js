@@ -16,6 +16,13 @@ import ruleService from '../service/rule-service';
 import r2Service from '../service/r2-service';
 import { notifyMailWs } from '../websocket/notify';
 
+// TG 推送与 AI 摘要的竞速窗口：小模型通常 1~2 秒内返回，超时不阻塞通知。
+const TG_AI_WAIT_MS = 2500;
+
+function sleep(ms) {
+	return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 export async function email(message, env, ctx) {
 
 	try {
@@ -99,7 +106,8 @@ export async function email(message, env, ctx) {
 		}
 
 		const toName = email.to.find(item => item.address === message.to)?.name || '';
-		const code = await aiService.extractCode({ env }, email, { aiCode, aiCodeFilter });
+		// 只用确定性正则，毫秒级返回；需要模型的部分在落库后异步跑。
+		const code = aiService.extractCode(email, { aiCode, aiCodeFilter });
 		const fromAddress = email.from?.address || '';
 
 		const params = {
@@ -187,6 +195,13 @@ export async function email(message, env, ctx) {
 		// 有账号才推个人收件箱；无人收件（无 account / userId=0）只推全部邮件。
 		notifyMailWs(env, ctx, emailRow);
 
+		// 入站 AI 异步分析：收信主流程不等模型；TG 推送再用竞速拿摘要。
+		const aiTask = aiService.scheduleInbound({ env }, ctx, {
+			emailRow,
+			email,
+			headersJson: params.headers
+		});
+
 		if (ruleType === settingConst.ruleType.RULE) {
 			if (!emailService.matchForwardRule({
 				ruleEmail,
@@ -196,9 +211,10 @@ export async function email(message, env, ctx) {
 			}
 		}
 
-		//转发到TG
+		//转发到TG：最多等 2.5 秒 AI 摘要，超时先按原内容推送，AI 后台继续跑。
 		if (tgBotStatus === settingConst.tgBotStatus.OPEN && tgChatId) {
-			await telegramService.sendEmailToBot({ env }, emailRow)
+			const aiMeta = await Promise.race([aiTask, sleep(TG_AI_WAIT_MS).then(() => null)]);
+			await telegramService.sendEmailToBot({ env }, emailRow, aiMeta)
 		}
 
 		//转发到其他邮箱

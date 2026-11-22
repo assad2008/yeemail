@@ -10,6 +10,7 @@ import {t} from '../i18n/i18n'
 import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
 import domainUtils from '../utils/domain-uitls';
+import { assertSafeBaseUrl } from './ai/ai-url';
 
 // get() 会把这些字段打码后返回；set() 收到打码值时应忽略，避免覆盖真实密钥。
 const MASKED_VALUE = '******';
@@ -20,7 +21,8 @@ const SECRET_FIELDS = [
 	'tgBotToken',
 	'githubClientSecret',
 	'googleClientSecret',
-	'webhookSecret'
+	'webhookSecret',
+	'aiApiKey'
 ];
 
 const settingService = {
@@ -84,10 +86,10 @@ const settingService = {
 
 	async get(c) {
 
-		const [settingRow, recordList] = await Promise.all([
-			await this.query(c),
-			verifyRecordService.selectListByIP(c)
-		]);
+		const current = await this.query(c);
+		// 打码只改副本：query() 返回的就是 c.get('setting') 缓存的同一个对象。
+		const settingRow = { ...current, resendTokens: { ...(current.resendTokens || {}) } };
+		const recordList = await verifyRecordService.selectListByIP(c);
 
 		settingRow.secretKey = settingRow.secretKey ? `${settingRow.secretKey.slice(0, 6)}******` : null;
 
@@ -101,6 +103,8 @@ const settingService = {
 		settingRow.githubClientSecret = settingRow.githubClientSecret ? `${settingRow.githubClientSecret.slice(0, 6)}******` : null;
 		settingRow.googleClientSecret = settingRow.googleClientSecret ? `${settingRow.googleClientSecret.slice(0, 6)}******` : null;
 		settingRow.webhookSecret = settingRow.webhookSecret ? `${settingRow.webhookSecret.slice(0, 6)}******` : null;
+		settingRow.aiApiKey = settingRow.aiApiKey ? `${settingRow.aiApiKey.slice(0, 6)}******` : null;
+		settingRow.hasAiBinding = Boolean(c.env.ai && typeof c.env.ai.run === 'function');
 		settingRow.hasR2 = !!c.env.r2
 		settingRow.hasCfEmail = !!c.env.email
 
@@ -160,6 +164,64 @@ const settingService = {
 
 		if (Array.isArray(params.aiCodeFilter)) {
 			params.aiCodeFilter = params.aiCodeFilter + '';
+		}
+
+		if (params.aiProvider !== undefined) {
+			params.aiProvider = params.aiProvider === 'openai' ? 'openai' : 'workers_ai';
+		}
+
+		// 兼容接口地址只允许 https 公网域名，保存时就拒绝，而不是等请求时才报错。
+		if (params.aiBaseUrl !== undefined) {
+			const baseUrl = String(params.aiBaseUrl || '').trim();
+			if (baseUrl) {
+				try {
+					params.aiBaseUrl = assertSafeBaseUrl(baseUrl);
+				} catch (e) {
+					throw new BizError(t(e.message === 'ai_base_url_insecure' ? 'aiBaseUrlInsecure' : 'aiBaseUrlInvalid'));
+				}
+			} else {
+				params.aiBaseUrl = '';
+			}
+		}
+
+		for (const key of ['aiFastModel', 'aiSmartModel']) {
+			if (params[key] !== undefined) {
+				params[key] = String(params[key] || '').trim().slice(0, 120);
+			}
+		}
+
+		// 0 = 开启，其余一律按关闭处理，避免前端传字符串把开关写反。
+		if (params.aiInboundSwitch !== undefined) {
+			params.aiInboundSwitch = Number(params.aiInboundSwitch) === 0 ? 0 : 1;
+		}
+
+		if (params.aiExcludeDomains !== undefined) {
+			const list = String(params.aiExcludeDomains || '')
+				.split(',')
+				.map(item => item.trim().toLowerCase())
+				.filter(Boolean)
+				.slice(0, 200);
+			params.aiExcludeDomains = list.join(',');
+		}
+
+		if (params.aiInboundDailyLimit !== undefined) {
+			const limit = Number(params.aiInboundDailyLimit);
+			params.aiInboundDailyLimit = Number.isFinite(limit)
+				? Math.min(Math.max(Math.trunc(limit), 0), 100000)
+				: 300;
+		}
+
+		if (params.aiDigestSwitch !== undefined) {
+			params.aiDigestSwitch = Number(params.aiDigestSwitch) === 0 ? 0 : 1;
+		}
+
+		if (params.aiDigestHour !== undefined) {
+			const hour = Number(params.aiDigestHour);
+			params.aiDigestHour = Number.isFinite(hour) ? Math.min(Math.max(Math.trunc(hour), 0), 23) : 8;
+		}
+
+		if (params.aiSemanticSwitch !== undefined) {
+			params.aiSemanticSwitch = Number(params.aiSemanticSwitch) === 0 ? 0 : 1;
 		}
 
 		if (params.webhookUrl !== undefined) {

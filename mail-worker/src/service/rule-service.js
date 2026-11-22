@@ -119,6 +119,59 @@ const ruleService = {
 		}
 	},
 
+	// AI 分类落库后二次执行：只跑含 aiCategory 条件的规则，且只允许归档/标已读。
+	// 转发与软删除在 AI 规则里永不执行，避免模型误判导致邮件被转走或删掉。
+	async applyAiCategoryRules(c, emailRow, category, parsedEmail) {
+		try {
+			if (!emailRow?.userId || !category) {
+				return null;
+			}
+
+			const rules = await this.selectEnabled(c, emailRow.userId);
+			const aiRules = rules.filter(rule => (rule.conditions || []).some(condition => condition.field === 'aiCategory'));
+			if (aiRules.length === 0) {
+				return null;
+			}
+
+			const source = parsedEmail || {
+				from: { address: emailRow.sendEmail, name: emailRow.name },
+				subject: emailRow.subject,
+				text: emailRow.text || '',
+				html: emailRow.content || ''
+			};
+
+			const context = {
+				...ruleUtils.buildContext(source, {}),
+				aiCategory: String(category).toLowerCase()
+			};
+
+			const result = ruleUtils.evaluateRules(aiRules, context);
+			if (result.matchedRuleIds.length === 0) {
+				return null;
+			}
+
+			if (result.forward.length > 0 || result.delete) {
+				console.warn('AI rule forward/delete ignored:', emailRow.emailId);
+			}
+
+			const patch = {};
+			if (result.archive) {
+				patch.archived = 1;
+			}
+			if (result.markRead) {
+				patch.unread = emailConst.unread.READ;
+			}
+			if (Object.keys(patch).length === 0) {
+				return null;
+			}
+
+			return await emailService.applyRuleState(c, emailRow.emailId, patch);
+		} catch (e) {
+			console.error('AI 分类规则执行失败:', e);
+			return null;
+		}
+	},
+
 	// 收信时执行：返回更新后的 emailRow 和命中的动作；异常不影响收信。
 	async applyToIncoming(c, message, emailRow, parsedEmail, headersJson) {
 		try {
@@ -163,6 +216,9 @@ const ruleService = {
 			}
 			if (result.markRead) {
 				patch.unread = emailConst.unread.READ;
+			}
+			if (result.archive) {
+				patch.archived = 1;
 			}
 
 			let updated = null;

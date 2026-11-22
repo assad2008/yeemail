@@ -7,6 +7,8 @@ import outboxService from './service/outbox-service';
 import r2Service from './service/r2-service';
 import oauthService from './service/oauth-service';
 import analysisService from './service/analysis-service';
+import aiDigestService from './service/ai/ai-digest-service';
+import aiMaintenance from './service/ai/ai-maintenance';
 import { handleWsUpgrade } from './websocket/connect';
 import proxyService from './service/proxy-service';
 export { MailHub } from './websocket/hub'; // Durable Object 必须从 Worker 入口导出
@@ -58,6 +60,16 @@ export default {
 		if (c.cron === '*/30 * * * *') {
 			await analysisService.refreshEchartsCache({ env })
 			return;
+		}
+
+		// 小时级：命中配置小时时生成每日 AI 简报（KV 去重保证每人每天一次）。
+		if (c.cron === '0 * * * *') {
+			try {
+				await aiMaintenance.run({ env });
+				await aiDigestService.runHourly({ env });
+			} catch (e) {
+				console.error('AI 定时任务失败:', e);
+			}
 		}
 
 		await verifyRecordService.clearRecord({ env })

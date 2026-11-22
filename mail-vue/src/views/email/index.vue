@@ -17,6 +17,16 @@
                @refresh-success="onRefreshSuccess"
   >
     <template #actions>
+      <el-tooltip :content="$t('aiDigest')" placement="bottom" :show-after="400">
+        <button
+          type="button"
+          class="action-btn"
+          :aria-label="$t('aiDigest')"
+          @click="openDigest"
+        >
+          <Icon icon="mdi:newspaper-variant-outline" width="17" height="17" />
+        </button>
+      </el-tooltip>
       <el-tooltip :content="$t('conversationView')" placement="bottom" :show-after="400">
         <button
           type="button"
@@ -30,6 +40,12 @@
       </el-tooltip>
     </template>
   </emailScroll>
+
+  <el-dialog v-model="digestShow" :title="$t('aiDigest')" width="420px">
+    <div v-if="digestLoading" class="digest-loading">{{ $t('aiCheckLoading') }}</div>
+    <p v-else-if="digest?.content" class="digest-text">{{ digest.content }}</p>
+    <el-empty v-else :description="$t('aiDigestEmpty')" :image-size="60" />
+  </el-dialog>
 </template>
 
 <script setup>
@@ -44,6 +60,7 @@ import {defineOptions, onBeforeUnmount, onMounted, ref, watch} from "vue";
 import {sleep} from "@/utils/time-utils.js";
 import router from "@/router/index.js";
 import {onInboxMessage, inboxWs} from "@/websocket/client.js";
+import {aiDigest} from "@/request/ai.js";
 
 defineOptions({
   name: 'email'
@@ -53,6 +70,9 @@ const emailStore = useEmailStore();
 const accountStore = useAccountStore();
 const settingStore = useSettingStore();
 const scroll = ref({})
+const digestShow = ref(false)
+const digestLoading = ref(false)
+const digest = ref(null)
 const existIds = new Set();
 let pullTimer = null
 let unsubscribe = null
@@ -90,6 +110,18 @@ watch(() => emailStore.threadMode, () => {
 
 function toggleThreadMode() {
   emailStore.setThreadMode(!emailStore.threadMode)
+}
+
+async function openDigest() {
+  digestShow.value = true
+  digestLoading.value = true
+  try {
+    digest.value = await aiDigest()
+  } catch (e) {
+    digest.value = null
+  } finally {
+    digestLoading.value = false
+  }
 }
 
 function onRefreshSuccess() {
@@ -231,5 +263,19 @@ function archiveMail(payload, archived) {  const data = Array.isArray(payload) ?
 <style>
 .icon {
   cursor: pointer;
+}
+
+.digest-loading {
+  padding: 12px 0;
+  color: var(--el-text-color-secondary);
+  font-size: 12.5px;
+}
+
+.digest-text {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.7;
+  font-size: 13.5px;
+  color: var(--el-text-color-primary);
 }
 </style>

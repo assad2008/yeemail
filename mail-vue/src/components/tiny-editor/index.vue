@@ -16,7 +16,10 @@ defineExpose({
   clearEditor,
   focus,
   getContent,
-  setContent
+  setContent,
+  getPlainText,
+  getSelectionText,
+  applyText
 })
 
 const props = defineProps({
@@ -172,6 +175,45 @@ function focus() {
 
 function getContent() {
   return editor.value.getContent()
+}
+
+function getPlainText() {
+  return editor.value ? editor.value.getContent({ format: 'text' }) : ''
+}
+
+function getSelectionText() {
+  return editor.value ? editor.value.selection.getContent({ format: 'text' }) : ''
+}
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+// AI 输出是纯文本：先转义再按空行/换行转成段落，绝不直接当 HTML 写进编辑器。
+function plainTextToHtml(text) {
+  return String(text || '')
+    .split(/\n{2,}/)
+    .map(block => `<p>${escapeHtml(block).replace(/\n/g, '<br>')}</p>`)
+    .join('')
+}
+
+function applyText(text, { replace = true } = {}) {
+  const ed = editor.value
+  if (!ed || !text) {
+    return
+  }
+  const html = plainTextToHtml(text)
+  ed.undoManager.transact(() => {
+    if (replace && ed.selection.getContent()) {
+      ed.selection.setContent(html)
+    } else {
+      ed.insertContent(html)
+    }
+  })
+  ed.focus()
 }
 
 

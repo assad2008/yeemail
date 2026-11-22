@@ -114,6 +114,8 @@
           <div class="send-count"></div>
         </div>
       </div>
+
+      <AiTokenAnalysis />
     </div>
   </el-scrollbar>
 </template>
@@ -128,6 +130,7 @@ import {analysisEcharts} from "@/request/analysis.js";
 import {useUiStore} from "@/store/ui.js";
 import {debounce} from "lodash-es";
 import loading from "@/components/loading/index.vue";
+import AiTokenAnalysis from "@/components/ai/AiTokenAnalysis.vue";
 import {useRoute} from "vue-router";
 import {useI18n} from 'vue-i18n';
 

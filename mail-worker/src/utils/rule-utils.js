@@ -1,8 +1,9 @@
 import verifyUtils from './verify-utils';
 
-const FIELDS = new Set(['from', 'fromName', 'to', 'subject', 'text', 'header']);
+const FIELDS = new Set(['from', 'fromName', 'to', 'subject', 'text', 'header', 'aiCategory']);
 const OPS = new Set(['contains', 'equals', 'startsWith', 'endsWith', 'exists']);
-const ACTIONS = new Set(['forward', 'delete', 'markRead']);
+const ACTIONS = new Set(['forward', 'delete', 'markRead', 'archive']);
+const AI_CATEGORIES = new Set(['security', 'billing', 'notification', 'personal', 'promo', 'spam']);
 const MAX_CONDITIONS = 10;
 const MAX_ACTIONS = 10;
 const MAX_FORWARD = 5;
@@ -19,6 +20,17 @@ function normalizeCondition(input) {
 		op,
 		value: text(input?.value)
 	};
+
+	// AI 分类是枚举匹配，只允许 equals + 固定值（或 * 表示任意分类）。
+	if (field === 'aiCategory') {
+		const value = String(input?.value || '*').trim().toLowerCase();
+		if (value !== '*' && !AI_CATEGORIES.has(value)) {
+			throw new Error('invalid ai category');
+		}
+		condition.op = 'equals';
+		condition.value = value;
+		return condition;
+	}
 
 	if (field === 'header') {
 		condition.headerName = text(input?.headerName, 100).toLowerCase();
@@ -128,6 +140,12 @@ const ruleUtils = {
 	},
 
 	matchCondition(condition, context) {
+		if (condition.field === 'aiCategory') {
+			const actual = String(context.aiCategory || '').toLowerCase();
+			const expected = String(condition.value || '').toLowerCase();
+			return Boolean(actual) && (expected === '*' || actual === expected);
+		}
+
 		const raw = condition.field === 'header'
 			? (context.headers?.[condition.headerName] || '')
 			: (condition.field === 'to' ? context.to : context[condition.field]);
@@ -167,7 +185,8 @@ const ruleUtils = {
 			matchedRuleIds: [],
 			forward: [],
 			delete: false,
-			markRead: false
+			markRead: false,
+			archive: false
 		};
 		const forwardSet = new Set();
 
@@ -186,6 +205,8 @@ const ruleUtils = {
 					result.delete = true;
 				} else if (action.type === 'markRead') {
 					result.markRead = true;
+				} else if (action.type === 'archive') {
+					result.archive = true;
 				} else if (action.type === 'forward') {
 					const address = String(action.value || '').trim().toLowerCase();
 					if (address && !forwardSet.has(address)) {

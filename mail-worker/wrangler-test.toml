@@ -25,6 +25,9 @@ name = "forward"		# Forward in-app mail to other verified addresses; not limited
 
 [ai]
 binding = "ai"
+#[[vectorize]]
+#binding = "VECTOR_INDEX"
+#index_name = "cloud-mail-ai"
 
 [assets]
 binding = "assets"		# Assets binding name; do not change

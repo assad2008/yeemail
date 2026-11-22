@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="email-container">
     <div class="header-actions">
       <div class="header-check">
@@ -172,6 +172,12 @@
                       </slot>
                     </span>
                   </span>
+                  <div v-if="aiOf(item)?.summary" class="ai-summary-line">
+                    <Icon icon="mdi:creation" width="12" height="12" />
+                    <span class="ai-summary-text">{{ aiOf(item).summary }}</span>
+                    <span v-if="aiOf(item).phishingRisk === 'danger'" class="ai-risk-tag">{{ $t('aiRiskShort') }}</span>
+                    <span v-else-if="aiOf(item).phishingRisk === 'caution'" class="ai-risk-tag caution">{{ $t('aiCautionShort') }}</span>
+                  </div>
                   <span class="email-content" v-html="item.listHtml"></span>
                 </div>
 
@@ -427,6 +433,7 @@ import { useEmailStore } from "@/store/email.js";
 import { useUiStore } from "@/store/ui.js";
 import { useSettingStore } from "@/store/setting.js";
 import { useLabelStore } from "@/store/label.js";
+import { useAiStore } from "@/store/ai.js";
 import { hasPerm } from "@/perm/perm.js";
 import { sleep } from "@/utils/time-utils.js"
 import { fromNow } from "@/utils/day.js";
@@ -518,6 +525,12 @@ const settingStore = useSettingStore()
 const uiStore = useUiStore();
 const emailStore = useEmailStore();
 const labelStore = useLabelStore();
+const aiStore = useAiStore();
+
+// 列表项优先用 WS 推送的最新元数据，其次用列表接口自带的 ai。
+function aiOf(item) {
+  return aiStore.metaOf(item.emailId) || item.ai || null
+}
 const loading = ref(false);
 const followLoading = ref(false);
 const noLoading = ref(false);
@@ -1976,5 +1989,37 @@ ul {
   list-style: none;
   padding: 0;
   margin: 0;
+}
+</style>
+
+<style scoped lang="scss">
+.ai-summary-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+
+  .ai-summary-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ai-risk-tag {
+    flex-shrink: 0;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    background: color-mix(in srgb, var(--el-color-danger) 12%, transparent);
+    color: var(--el-color-danger);
+
+    &.caution {
+      background: color-mix(in srgb, var(--el-color-warning) 15%, transparent);
+      color: var(--el-color-warning);
+    }
+  }
 }
 </style>

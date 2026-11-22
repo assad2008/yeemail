@@ -29,6 +29,7 @@ import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useUiStore } from "@/store/ui.js";
 import { useEmailStore } from "@/store/email.js";
 import { useSettingStore } from "@/store/setting.js";
+import { useAiStore } from "@/store/ai.js";
 import { hasPerm } from "@/perm/perm.js";
 import writer from '@/layout/write/index.vue'
 import router from "@/router/index.js";
@@ -41,6 +42,7 @@ import { flushPendingSends } from "@/utils/send-queue.js";
 const uiStore = useUiStore();
 const emailStore = useEmailStore();
 const settingStore = useSettingStore();
+const aiStore = useAiStore();
 const writerRef = ref({})
 const isMobile = ref(window.innerWidth < 1025)
 const isDesktopCollapsed = computed(() => !isMobile.value && !uiStore.asideShow)
@@ -68,6 +70,15 @@ function applyUnreadBadge() {
 }
 
 function onMailPush(payload) {
+  // 入站 AI 分析完成：只更新本地元数据，不重复拉列表、不弹系统通知。
+  if (payload?.type === 'email_ai_updated') {
+    aiStore.applyPush(payload)
+    const current = emailStore.contentData.email
+    if (current && Number(current.emailId) === Number(payload.emailId)) {
+      current.ai = payload.meta || current.ai
+    }
+    return
+  }
   emailStore.refreshUnread(400)
   if (document.visibilityState === 'visible') {
     return

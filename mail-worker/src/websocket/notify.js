@@ -33,6 +33,32 @@ export function notifyMailWs(env, ctx, emailRow) {
 	}
 }
 
+// 入站 AI 分析完成后只补推给邮件所属用户，前端据此无刷新补全摘要/风险/验证码。
+export function notifyEmailAiWs(env, payload, ctx) {
+	if (!env?.ws || !payload?.userId || !payload?.emailId) {
+		return;
+	}
+
+	const message = {
+		type: 'email_ai_updated',
+		emailId: payload.emailId,
+		userId: payload.userId,
+		meta: payload.meta || null
+	};
+
+	const task = env.ws.getByName(String(payload.userId)).notify(message).catch(err => {
+		console.error('ws ai notify failed', err);
+	});
+
+	if (ctx && typeof ctx.waitUntil === 'function') {
+		ctx.waitUntil(task);
+	} else {
+		void task;
+	}
+
+	return task;
+}
+
 // Hono 请求里取 executionCtx 再推送（站内互发走 HTTP，没有独立的 email handler ctx）。
 export function notifyMailWsFromContext(c, emailRow) {
 	let ctx;

@@ -34,6 +34,9 @@ const dbInit = {
 		await this.v4_4DB(c);
 		await this.v4_5DB(c);
 		await this.v4_6DB(c);
+		await this.v4_7DB(c);
+		await this.v4_8DB(c);
+		await this.v4_9DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
@@ -83,6 +86,182 @@ const dbInit = {
 			} catch (e) {
 				console.warn(`sql skip:${e.message}`);
 			}
+		}
+	},
+
+	// 4.9：Phase 4（语义检索开关、Scoped API Key）
+	async v4_9DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS ai_api_key (
+						key_id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+						user_id INTEGER NOT NULL,
+						name TEXT NOT NULL DEFAULT '',
+						key_prefix TEXT NOT NULL DEFAULT '',
+						key_hash TEXT NOT NULL,
+						scopes TEXT NOT NULL DEFAULT 'mail:read',
+						enabled INTEGER NOT NULL DEFAULT 1,
+						last_used_time DATETIME,
+						create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_api_key_hash ON ai_api_key(key_hash)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_ai_api_key_user ON ai_api_key(user_id, enabled)`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+
+		try {
+			await c.env.db.prepare(
+				`ALTER TABLE setting ADD COLUMN ai_semantic_switch INTEGER NOT NULL DEFAULT 1`
+			).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 4.8：每日 AI 简报（结果表 + 开关/触发小时）
+	async v4_8DB(c) {
+		try {
+			await c.env.db.prepare(`
+				CREATE TABLE IF NOT EXISTS ai_digest (
+					user_id INTEGER NOT NULL,
+					day TEXT NOT NULL,
+					content TEXT NOT NULL DEFAULT '',
+					email_count INTEGER NOT NULL DEFAULT 0,
+					status INTEGER NOT NULL DEFAULT 0,
+					create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+					update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+					PRIMARY KEY (user_id, day)
+				)
+			`).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+
+		for (const sql of [
+			`ALTER TABLE setting ADD COLUMN ai_digest_switch INTEGER NOT NULL DEFAULT 1`,
+			`ALTER TABLE setting ADD COLUMN ai_digest_hour INTEGER NOT NULL DEFAULT 8`
+		]) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (e) {
+				console.warn(`sql skip:${e.message}`);
+			}
+		}
+	},
+
+	// 4.7：AI 能力（入站结果、配额、用量、系统配置与 ai:use 权限）
+	async v4_7DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS email_ai (
+						email_id INTEGER PRIMARY KEY NOT NULL,
+						user_id INTEGER NOT NULL DEFAULT 0,
+						summary TEXT NOT NULL DEFAULT '',
+						detail_summary TEXT NOT NULL DEFAULT '',
+						category TEXT NOT NULL DEFAULT '',
+						priority TEXT NOT NULL DEFAULT 'normal',
+						otp_code TEXT NOT NULL DEFAULT '',
+						magic_link TEXT NOT NULL DEFAULT '',
+						magic_link_cross_domain INTEGER NOT NULL DEFAULT 0,
+						entities TEXT NOT NULL DEFAULT '{}',
+						phishing_risk TEXT NOT NULL DEFAULT 'safe',
+						phishing_reason TEXT NOT NULL DEFAULT '',
+						translations TEXT NOT NULL DEFAULT '{}',
+						action_items TEXT NOT NULL DEFAULT '[]',
+						model TEXT NOT NULL DEFAULT '',
+						status INTEGER NOT NULL DEFAULT 0,
+						error TEXT NOT NULL DEFAULT '',
+						create_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_ai_user_cat ON email_ai(user_id, category, email_id)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_ai_user_risk ON email_ai(user_id, phishing_risk)`),
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS ai_quota_daily (
+						user_id INTEGER NOT NULL,
+						day TEXT NOT NULL,
+						active_count INTEGER NOT NULL DEFAULT 0,
+						inbound_count INTEGER NOT NULL DEFAULT 0,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+						PRIMARY KEY (user_id, day)
+					)
+				`),
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS ai_usage_daily (
+						id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+						user_id INTEGER NOT NULL DEFAULT 0,
+						day TEXT NOT NULL,
+						action TEXT NOT NULL,
+						provider TEXT NOT NULL DEFAULT 'workers_ai',
+						model TEXT NOT NULL DEFAULT '',
+						request_count INTEGER NOT NULL DEFAULT 0,
+						success_count INTEGER NOT NULL DEFAULT 0,
+						fail_count INTEGER NOT NULL DEFAULT 0,
+						cache_hit_count INTEGER NOT NULL DEFAULT 0,
+						prompt_tokens INTEGER NOT NULL DEFAULT 0,
+						completion_tokens INTEGER NOT NULL DEFAULT 0,
+						total_tokens INTEGER NOT NULL DEFAULT 0,
+						estimated_count INTEGER NOT NULL DEFAULT 0,
+						latency_ms_sum INTEGER NOT NULL DEFAULT 0,
+						update_time DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+					)
+				`),
+				c.env.db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_usage_daily_key ON ai_usage_daily(user_id, day, action, provider, model)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_ai_usage_daily_day ON ai_usage_daily(day, action)`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_ai_usage_daily_model ON ai_usage_daily(day, provider, model)`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+
+		for (const sql of [
+			`ALTER TABLE setting ADD COLUMN ai_provider TEXT NOT NULL DEFAULT 'workers_ai'`,
+			`ALTER TABLE setting ADD COLUMN ai_base_url TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE setting ADD COLUMN ai_api_key TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE setting ADD COLUMN ai_fast_model TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE setting ADD COLUMN ai_smart_model TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE setting ADD COLUMN ai_inbound_switch INTEGER NOT NULL DEFAULT 1`,
+			`ALTER TABLE setting ADD COLUMN ai_exclude_domains TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE setting ADD COLUMN ai_inbound_daily_limit INTEGER NOT NULL DEFAULT 300`,
+			`ALTER TABLE role ADD COLUMN ai_daily_limit INTEGER NOT NULL DEFAULT 50`,
+			`ALTER TABLE role ADD COLUMN ai_inbound_limit INTEGER NOT NULL DEFAULT 200`
+		]) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (e) {
+				console.warn(`sql skip:${e.message}`);
+			}
+		}
+
+		try {
+			await c.env.db.prepare(`
+				INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES
+				(37, 'AI 助手', NULL, 0, 1, 7),
+				(38, 'AI 使用', 'ai:use', 37, 2, 0)
+			`).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+
+		// 默认身份先拿到 ai:use，否则升级后普通用户会被 403 挡住。
+		try {
+			await c.env.db.prepare(`
+				INSERT INTO role_perm (role_id, perm_id)
+				SELECT r.role_id, 38 FROM role AS r
+				WHERE r.is_default = 1
+				  AND NOT EXISTS (
+					SELECT 1 FROM role_perm AS rp WHERE rp.role_id = r.role_id AND rp.perm_id = 38
+				  )
+			`).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
 		}
 	},
 

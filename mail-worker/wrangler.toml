@@ -33,6 +33,11 @@ name = "forward"		# Forward in-app mail to other verified addresses; not limited
 [ai]
 binding = "ai"
 
+# 语义检索（可选）：创建维度 1024 的 Vectorize 索引后取消注释。
+#[[vectorize]]
+#binding = "VECTOR_INDEX"
+#index_name = "cloud-mail-ai"
+
 [assets]
 binding = "assets"		# Assets binding name; do not change
 directory = "./dist"	# Built Vue assets directory, default dist

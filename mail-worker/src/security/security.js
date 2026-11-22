@@ -17,7 +17,9 @@ const exclude = [
 	'/init',
 	'/telegram',
 	'/test',
-	'/oauth'
+	'/oauth',
+	// MCP 用 Scoped API Key 自行鉴权，不走 JWT。
+	'/mcp'
 ];
 
 const requirePerms = [
@@ -28,11 +30,13 @@ const requirePerms = [
 	'/email/trashRestore',
 	'/email/trashDelete',
 	'/email/trashClear',
+	'/ai/',
 	'/account/list',
 	'/account/delete',
 	'/account/add',
 	'/my/delete',
 	'/analysis/echarts',
+	'/analysis/aiUsage',
 	'/role/add',
 	'/role/list',
 	'/role/delete',
@@ -89,10 +93,11 @@ const premKey = {
 	'all-email:delete': ['/allEmail/delete','/allEmail/batchDelete'],
 	'setting:query': ['/setting/query'],
 	'setting:set': ['/setting/set', '/setting/setBackground','/setting/deleteBackground','/setting/setLogo','/setting/deleteLogo','/setting/setBlacklist'],
-	'analysis:query': ['/analysis/echarts'],
+	'analysis:query': ['/analysis/echarts', '/analysis/aiUsage'],
 	'reg-key:add': ['/regKey/add'],
 	'reg-key:query': ['/regKey/list','/regKey/history'],
 	'reg-key:delete': ['/regKey/delete','/regKey/clearNotUse'],
+	'ai:use': ['/ai/'],
 };
 
 app.use('*', async (c, next) => {

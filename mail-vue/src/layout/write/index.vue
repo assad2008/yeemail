@@ -118,6 +118,21 @@
         </div>
         <el-input v-model="form.subject" :placeholder="t('subject')" size="large" class="subject-input" @focus="hideEmptyCcBcc" />
         <tinyEditor :def-value="defValue" ref="editor" @change="change" @focus="focusChange" />
+        <AiComposePopover
+            :visible="aiComposeOpen"
+            :source="aiComposeSource"
+            :selection="aiComposeSelection"
+            @close="aiComposeOpen = false"
+            @apply="applyAiText"
+        />
+        <AiPreSendCheck
+            :visible="aiCheckOpen"
+            :subject="aiCheckSubject"
+            :content="aiCheckContent"
+            :attachments="aiCheckAttachments"
+            :recipients="aiCheckRecipients"
+            @close="aiCheckOpen = false"
+        />
         <div class="button-item">
           <div class="footer-tools">
             <el-tooltip :content="$t('addAttachment')" placement="top" :show-after="350">
@@ -128,6 +143,16 @@
             <el-tooltip :content="$t('clearContent')" placement="top" :show-after="350">
               <button type="button" class="tool-icon-btn" @click="clearContent" :aria-label="$t('clearContent')">
                 <Icon icon="icon-park-outline:clear-format" width="19" height="19"/>
+              </button>
+            </el-tooltip>
+            <el-tooltip :content="$t('aiComposeTitle')" placement="top" :show-after="350">
+              <button type="button" class="tool-icon-btn" @click="openAiCompose" :aria-label="$t('aiComposeTitle')">
+                <Icon icon="mdi:creation" width="19" height="19"/>
+              </button>
+            </el-tooltip>
+            <el-tooltip :content="$t('aiPreSendCheck')" placement="top" :show-after="350">
+              <button type="button" class="tool-icon-btn" @click="openAiCheck" :aria-label="$t('aiPreSendCheck')">
+                <Icon icon="mdi:shield-check-outline" width="19" height="19"/>
               </button>
             </el-tooltip>
           </div>
@@ -224,7 +249,10 @@ import {useWriterStore} from "@/store/writer.js";
 import db from "@/db/db.js";
 import {useI18n} from "vue-i18n";
 import router from "@/router/index.js";
-import {ElMessageBox} from "element-plus";
+import {ElMessage, ElMessageBox} from "element-plus";
+import AiComposePopover from "@/components/ai/AiComposePopover.vue";
+import AiPreSendCheck from "@/components/ai/AiPreSendCheck.vue";
+import {useAiStore} from "@/store/ai.js";
 
 defineExpose({
   open,
@@ -240,6 +268,15 @@ const settingStore = useSettingStore()
 const emailStore = useEmailStore();
 const accountStore = useAccountStore()
 const editor = ref({})
+const aiComposeOpen = ref(false)
+const aiComposeSource = ref('')
+const aiComposeSelection = ref('')
+const aiCheckOpen = ref(false)
+const aiCheckSubject = ref('')
+const aiCheckContent = ref('')
+const aiCheckAttachments = ref([])
+const aiCheckRecipients = ref([])
+const aiStore = useAiStore()
 const userStore = useUserStore();
 const show = ref(false);
 const percent = ref(0)
@@ -869,7 +906,49 @@ function openForward(email) {
   });
 }
 
-function openReply(email) {
+function escapeText(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '<br>')
+}
+
+// 写信副驾驶：优先处理选中文本，没有选中就用整篇正文。
+function openAiCompose() {
+  const selection = editor.value?.getSelectionText?.() || ''
+  const full = editor.value?.getPlainText?.() || ''
+  const source = (selection || full).trim()
+  if (!source) {
+    ElMessage({ message: t('aiComposeEmpty'), type: 'warning', plain: true })
+    return
+  }
+  aiComposeSelection.value = selection
+  aiComposeSource.value = source
+  aiComposeOpen.value = true
+}
+
+function applyAiText({ text, replace }) {
+  editor.value?.applyText?.(text, { replace })
+  aiComposeOpen.value = false
+  form.content = editor.value?.getContent?.() || form.content
+  form.text = editor.value?.getPlainText?.() || form.text
+}
+
+function openAiCheck() {
+  const content = editor.value?.getPlainText?.() || form.text || ''
+  if (!content.trim()) {
+    ElMessage({ message: t('aiComposeEmpty'), type: 'warning', plain: true })
+    return
+  }
+  aiCheckSubject.value = form.subject || ''
+  aiCheckContent.value = content
+  aiCheckAttachments.value = [...(form.attachments || [])]
+  aiCheckRecipients.value = [...form.receiveEmail, ...form.ccEmail, ...form.bccEmail]
+  aiCheckOpen.value = true
+}
+
+function openReply(email, prefillText = '') {
 
   resetForm();
 
@@ -887,8 +966,8 @@ function openReply(email) {
   defValue.value = ''
 
   setTimeout(() => {
-    defValue.value = `
-    ${signatureHtml()}
+    const prefillHtml = prefillText ? `<div>${escapeText(prefillText)}</div><div><br></div>` : ''
+    defValue.value = `${prefillHtml}${signatureHtml()}
     <div></div>
     <div>
     <br>
@@ -989,6 +1068,8 @@ const handleKeyDown = (event) => {
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown);
   void migrateLocalContacts()
+  // 提前拿一次 AI 可用性，避免用户点了按钮才报 403。
+  void aiStore.load([])
 });
 
 onUnmounted(() => {

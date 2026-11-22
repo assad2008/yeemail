@@ -2,6 +2,8 @@ import app from './hono';
 import '../security/security'
 
 import '../api/email-api';
+import '../api/ai-api';
+import '../api/mcp-api';
 import '../api/user-api';
 import '../api/login-api';
 import '../api/setting-api';

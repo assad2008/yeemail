@@ -1,4 +1,5 @@
 import analysisDao from '../dao/analysis-dao';
+import aiUsageDao from '../dao/ai-usage-dao';
 import orm from '../entity/orm';
 import email from '../entity/email';
 import { desc, count, eq, and, ne, isNotNull } from 'drizzle-orm';
@@ -129,6 +130,106 @@ const analysisService = {
 
 	analysisCacheEnabled(c) {
 		return c.env.analysis_cache === true || c.env.analysis_cache === 'true';
+	},
+
+	// AI 用量：独立接口，避免把原有 echarts 首屏拖慢；days 只允许 7/15/30。
+	async aiUsage(c, params) {
+		const days = [7, 15, 30].includes(Number(params?.days)) ? Number(params.days) : 15;
+		const { startDay, today } = this.aiUsageDays(days);
+
+		const [overviewRow, trendRows, actionRows, modelRows, userRows] = await Promise.all([
+			aiUsageDao.overview(c, { startDay, today }),
+			aiUsageDao.dailyTrend(c, { startDay }),
+			aiUsageDao.byAction(c, { startDay }),
+			aiUsageDao.byModel(c, { startDay }),
+			aiUsageDao.topUsers(c, { startDay })
+		]);
+
+		const overview = {
+			totalTokens: Number(overviewRow?.totalTokens || 0),
+			promptTokens: Number(overviewRow?.promptTokens || 0),
+			completionTokens: Number(overviewRow?.completionTokens || 0),
+			requestCount: Number(overviewRow?.requestCount || 0),
+			successCount: Number(overviewRow?.successCount || 0),
+			failCount: Number(overviewRow?.failCount || 0),
+			cacheHitCount: Number(overviewRow?.cacheHitCount || 0),
+			estimatedCount: Number(overviewRow?.estimatedCount || 0),
+			latencyMsSum: Number(overviewRow?.latencyMsSum || 0),
+			todayTokens: Number(overviewRow?.todayTokens || 0),
+			todayRequests: Number(overviewRow?.todayRequests || 0),
+			todayCacheHits: Number(overviewRow?.todayCacheHits || 0)
+		};
+
+		const requests = overview.requestCount;
+		const cacheHits = overview.cacheHitCount;
+		overview.successRate = requests + cacheHits > 0
+			? Math.round((overview.successCount / Math.max(1, requests)) * 1000) / 10
+			: 0;
+		overview.cacheRate = requests + cacheHits > 0
+			? Math.round((cacheHits / (requests + cacheHits)) * 1000) / 10
+			: 0;
+		overview.avgLatencyMs = requests > 0 ? Math.round(overview.latencyMsSum / requests) : 0;
+
+		const trendMap = new Map((trendRows.results || []).map(row => [row.day, row]));
+		const dailyTrend = [];
+		for (let i = 0; i < days; i++) {
+			const day = this.addDays(startDay, i);
+			const row = trendMap.get(day);
+			dailyTrend.push({
+				day,
+				promptTokens: Number(row?.promptTokens || 0),
+				completionTokens: Number(row?.completionTokens || 0),
+				totalTokens: Number(row?.totalTokens || 0),
+				requestCount: Number(row?.requestCount || 0),
+				cacheHitCount: Number(row?.cacheHitCount || 0)
+			});
+		}
+
+		return {
+			days,
+			startDay,
+			today,
+			overview,
+			dailyTrend,
+			byAction: (actionRows.results || []).map(row => ({
+				action: row.action,
+				totalTokens: Number(row.totalTokens || 0),
+				requestCount: Number(row.requestCount || 0)
+			})),
+			byModel: (modelRows.results || []).map(row => ({
+				provider: row.provider,
+				model: row.model,
+				promptTokens: Number(row.promptTokens || 0),
+				completionTokens: Number(row.completionTokens || 0),
+				totalTokens: Number(row.totalTokens || 0),
+				requestCount: Number(row.requestCount || 0),
+				avgLatencyMs: Number(row.requestCount || 0) > 0
+					? Math.round(Number(row.latencyMsSum || 0) / Number(row.requestCount))
+					: 0
+			})),
+			topUsers: (userRows.results || []).map(row => ({
+				userId: Number(row.userId),
+				email: row.email || '',
+				totalTokens: Number(row.totalTokens || 0),
+				requestCount: Number(row.requestCount || 0)
+			}))
+		};
+	},
+
+	aiUsageDays(days) {
+		const now = new Date();
+		const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+		const start = new Date(today.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+		return {
+			startDay: start.toISOString().slice(0, 10),
+			today: today.toISOString().slice(0, 10)
+		};
+	},
+
+	addDays(day, offset) {
+		const date = new Date(`${day}T00:00:00Z`);
+		date.setUTCDate(date.getUTCDate() + offset);
+		return date.toISOString().slice(0, 10);
 	}
 }
 

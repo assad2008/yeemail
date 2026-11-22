@@ -93,6 +93,12 @@ const zh = {
 	notAdmin: '输入的邮箱不是管理员邮箱',
 	emailExistDatabase: '有邮箱已存在数据库中',
 	notConfigOss: '对象存储未配置',
+	aiDisabled: '该身份未开启 AI 功能',
+	aiQuotaLimit: '今日 AI 调用额度已用完',
+	aiBaseUrlInvalid: 'AI 接口地址不合法，只允许 https 公网域名',
+	aiBaseUrlInsecure: 'AI 接口地址必须使用 https',
+	aiUnavailable: 'AI 服务暂时不可用，请稍后重试',
+	aiNoEventFound: '这封邮件里没有识别到日程时间',
 	perms: {
 		"邮件": "邮件",
 		"邮件发送": "邮件发送",
@@ -126,6 +132,8 @@ const zh = {
 		"系统设置": "系统设置",
 		"设置查看": "设置查看",
 		"设置修改": "设置修改",
+		"AI 助手": "AI 助手",
+		"AI 使用": "AI 使用",
 		'发件重置': '发件重置'
 	}
 }

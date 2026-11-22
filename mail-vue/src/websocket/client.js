@@ -176,7 +176,7 @@ export function createWsClient(scope) {
 				clearHeartbeat();
 				return;
 			}
-			if (payload?.type !== 'new_message') {
+			if (payload?.type !== 'new_message' && payload?.type !== 'email_ai_updated') {
 				return;
 			}
 			options?.onMessage?.(payload);

@@ -210,6 +210,8 @@
             <el-alert v-if="email.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
           </div>
 
+          <AiEmailBar :email="email" :thread-mode="isThread" />
+
           <div class="body-surface" :class="[!email.attList?.length ? 'bottom-distance' : '', email.content ? 'is-html' : 'is-text']">
             <el-scrollbar class="htm-scrollbar">
               <ShadowHtml class="shadow-html" :html="formatImage(email.content)" v-if="email.content" />
@@ -249,6 +251,8 @@
               </div>
             </div>
           </div>
+
+          <AiSmartReplies :email="email" @use="replyWithText" />
         </div>
       </div>
     </el-scrollbar>
@@ -283,6 +287,8 @@
 
 <script setup>
 import ShadowHtml from '@/components/shadow-html/index.vue'
+import AiEmailBar from '@/components/ai/AiEmailBar.vue'
+import AiSmartReplies from '@/components/ai/AiSmartReplies.vue'
 import { computed, reactive, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -682,6 +688,12 @@ function handleKeyDown(event) {
 
 function openReply() {
   uiStore.writerRef.openReply(activeMessage.value)
+}
+
+// 快捷回复芯片：带预填内容打开回复窗口。
+function replyWithText(text) {
+  if (!text) return
+  uiStore.writerRef.openReply(activeMessage.value, text)
 }
 
 function openForward() {

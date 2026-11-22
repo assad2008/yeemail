@@ -46,6 +46,27 @@
               @keyup.enter="handleSearch"
             />
           </div>
+          <div class="ai-search-row">
+            <button type="button" class="ai-search-btn" :disabled="aiParsing" @click="aiParse">
+              <Icon icon="mdi:creation" width="14" height="14" />
+              <span>{{ aiParsing ? t('aiSearchParsing') : t('aiSearch') }}</span>
+            </button>
+            <button v-if="aiStore.semanticEnabled" type="button" class="ai-search-btn" :disabled="semanticLoading" @click="aiSemantic">
+              <Icon icon="mdi:vector-search" width="14" height="14" />
+              <span>{{ semanticLoading ? t('aiSearchParsing') : t('aiSemantic') }}</span>
+            </button>
+            <span v-if="aiTags.length" class="ai-search-tags">
+              <span v-for="tag in aiTags" :key="tag" class="ai-search-tag">{{ tag }}</span>
+            </span>
+          </div>
+          <div v-if="semanticResults.length" class="ai-semantic-results">
+            <div v-for="item in semanticResults" :key="item.emailId" class="ai-semantic-item" @click="openSemantic(item)">
+              <div class="ai-semantic-subject">{{ item.subject || '(no subject)' }}</div>
+              <div class="ai-semantic-meta">
+                {{ item.name || item.sendEmail }} · {{ item.createTime }} · {{ Math.round((item.score || 0) * 100) }}%
+              </div>
+            </div>
+          </div>
           <div class="search-content">
             <div class="search-content-title">{{ t('searchType') }}</div>
             <el-radio-group v-model="searchType" class="search-options" :aria-label="t('searchType')">
@@ -126,6 +147,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { aiParseSearch, aiSemanticSearch } from '@/request/ai.js'
+import { useAiStore } from '@/store/ai.js'
+import { emailDetail } from '@/request/email.js'
+import router from '@/router'
 
 const { t } = useI18n()
 const emit = defineEmits(['search', 'reset'])
@@ -186,6 +211,91 @@ const savedSearchSummary = computed(() => {
 const searchPlaceholder = computed(() =>
   t('searchMailBy', { field: selectedSearchOption.value?.label || t('subject') })
 )
+
+const aiParsing = ref(false)
+const aiTags = ref([])
+const aiStore = useAiStore()
+const semanticLoading = ref(false)
+const semanticResults = ref([])
+
+async function aiSemantic() {
+  const query = searchText.value.trim()
+  if (!query) {
+    ElMessage({ message: t('aiSearchEmpty'), type: 'warning', plain: true })
+    return
+  }
+  if (semanticLoading.value) return
+
+  semanticLoading.value = true
+  semanticResults.value = []
+  try {
+    const data = await aiSemanticSearch({ query, topK: 8 })
+    if (!data?.enabled) {
+      ElMessage({ message: t('aiSemanticDisabled'), type: 'warning', plain: true })
+      return
+    }
+    semanticResults.value = Array.isArray(data.results) ? data.results : []
+    if (!semanticResults.value.length) {
+      ElMessage({ message: t('aiSemanticEmpty'), type: 'info', plain: true })
+    }
+  } catch (e) {
+    ElMessage({ message: e?.message || t('aiSearchFailed'), type: 'error', plain: true })
+  } finally {
+    semanticLoading.value = false
+  }
+}
+
+async function openSemantic(item) {
+  try {
+    const detail = await emailDetail(item.emailId)
+    props.store.contentData.email = props.store.toContentEmail(detail)
+    props.store.contentData.delType = 'logic'
+    props.store.contentData.showStar = true
+    props.store.contentData.showReply = true
+    props.store.contentData.showUnread = true
+    props.store.contentData.mailbox = 'inbox'
+    semanticResults.value = []
+    closeSearch()
+    router.push({ name: 'content', params: { mailbox: 'inbox' } })
+  } catch (e) {
+    ElMessage({ message: e?.message || t('notExistData'), type: 'error', plain: true })
+  }
+}
+
+// 自然语言 → 筛选条件：只填充表单，不直接搜索，用户可以继续微调。
+async function aiParse() {
+  const query = searchText.value.trim()
+  if (!query) {
+    ElMessage({ message: t('aiSearchEmpty'), type: 'warning', plain: true })
+    return
+  }
+  if (aiParsing.value) {
+    return
+  }
+
+  aiParsing.value = true
+  try {
+    const data = await aiParseSearch({
+      query,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
+    })
+    const filters = data?.filters || {}
+    searchType.value = filters.searchType || 'subject'
+    searchText.value = filters.text || ''
+    startDate.value = filters.startDate || ''
+    endDate.value = filters.endDate || ''
+    unreadOnly.value = Number(filters.unreadOnly) === 1
+    starredOnly.value = Number(filters.starredOnly) === 1
+    hasAtt.value = Number(filters.hasAtt) === 1
+    domain.value = filters.domain || ''
+    aiTags.value = Array.isArray(filters.tags) ? filters.tags : []
+    ElMessage({ message: t('aiSearchApplied'), type: 'success', plain: true })
+  } catch (e) {
+    ElMessage({ message: e?.message || t('aiSearchFailed'), type: 'error', plain: true })
+  } finally {
+    aiParsing.value = false
+  }
+}
 
 watch(
   () => props.searchOptions,
@@ -411,6 +521,7 @@ function handleReset() {
 onMounted(() => {
   document.addEventListener('click', handleDocumentClick, true)
   document.addEventListener('keydown', handleDocumentKeydown, true)
+  void aiStore.load([])
 })
 
 onBeforeUnmount(() => {
@@ -753,5 +864,83 @@ onBeforeUnmount(() => {
     font-size: 12.5px;
     color: var(--secondary-text-color);
   }
+}
+
+.ai-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 4px;
+}
+
+.ai-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--el-color-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--el-color-primary) 8%, transparent);
+  color: var(--el-color-primary);
+  font-size: 12px;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.ai-search-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-search-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-secondary);
+  font-size: 11.5px;
+}
+
+.ai-semantic-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+  margin: 4px 0 8px;
+}
+
+.ai-semantic-item {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--el-fill-color-lighter);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--el-fill-color-light);
+  }
+}
+
+.ai-semantic-subject {
+  font-size: 12.5px;
+  color: var(--el-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-semantic-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

@@ -52,7 +52,7 @@ const telegramService = {
 
 	},
 
-	async sendEmailToBot(c, email) {
+	async sendEmailToBot(c, email, aiMeta) {
 
 		const { tgBotToken, tgChatId, customDomain, tgMsgTo, tgMsgFrom, tgMsgText } = await settingService.query(c);
 
@@ -89,7 +89,7 @@ const telegramService = {
 					body: JSON.stringify({
 						chat_id: chatId,
 						parse_mode: 'HTML',
-						text: emailMsgTemplate(email, tgMsgTo, tgMsgFrom, tgMsgText),
+						text: emailMsgTemplate(email, tgMsgTo, tgMsgFrom, tgMsgText, aiMeta),
 						reply_markup: {
 							inline_keyboard: inlineKeyboard
 						}

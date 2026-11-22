@@ -33,6 +33,7 @@ import emailScope from '../lib/email-scope';
 import labelService from './label-service';
 import permService from './perm-service';
 import { inListChunkSize } from '../lib/d1-limit';
+import aiRepo from './ai/ai-repo';
 
 const emailService = {
 
@@ -217,6 +218,7 @@ const emailService = {
 		}
 
 		await this.attachLabels(c, userId, list);
+		await this.attachAiMeta(c, list);
 
 		if (!latestEmail) {
 			latestEmail = {
@@ -265,6 +267,12 @@ const emailService = {
 		row.attList = await attService.selectByEmailIds(c, [emailId]);
 		await proxyService.rewriteList(c, [row]);
 		await this.attachLabels(c, userId, [row]);
+		try {
+			row.ai = await aiRepo.selectByEmailId(c, row.emailId, userId);
+		} catch (e) {
+			// 未执行 /init 时没有 email_ai 表，详情页仍要能打开。
+			row.ai = null;
+		}
 		return row;
 	},
 
@@ -314,6 +322,32 @@ const emailService = {
 		await this.attachLabels(c, userId, list);
 
 		return list;
+	},
+
+	// 会话总结需要正文：取最近 N 封（按 id 倒序）再翻转成时间正序。
+	async threadMessages(c, threadKey, userId, limit = 12) {
+		const key = String(threadKey || '').trim().slice(0, 255);
+		if (!key) {
+			return [];
+		}
+
+		const rows = await orm(c).select({
+			emailId: email.emailId,
+			subject: email.subject,
+			name: email.name,
+			sendEmail: email.sendEmail,
+			toEmail: email.toEmail,
+			createTime: email.createTime,
+			// 单封正文先截断，避免 12 封大 HTML 把内存和 D1 读取放大。
+			text: sql`substr(coalesce(${email.text}, ''), 1, 8000)`.as('text'),
+			content: sql`substr(coalesce(${email.content}, ''), 1, 12000)`.as('content')
+		}).from(email).where(and(
+			eq(email.userId, userId),
+			eq(email.threadKey, key),
+			eq(email.isDel, isDel.NORMAL)
+		)).orderBy(desc(email.emailId)).limit(limit).all();
+
+		return rows.reverse();
 	},
 
 	// 会话列表：先按 thread_key 聚合出每条的「最新邮件 id / 总数 / 未读数」，
@@ -437,6 +471,7 @@ const emailService = {
 		}
 
 		await this.attachLabels(c, userId, list);
+		await this.attachAiMeta(c, list);
 
 		const latestEmail = list.length > 0
 			? { emailId: list[0].emailId, accountId: list[0].accountId, userId }
@@ -456,6 +491,25 @@ const emailService = {
 			const rows = map.get(item.emailId) || [];
 			item.labels = rows.filter(row => row.type === 0);
 			item.folder = rows.find(row => row.type === 1) || null;
+		}
+	},
+
+	// 列表/详情统一挂 AI 元数据：一次批量查，避免每行一条 SQL。
+	async attachAiMeta(c, list) {
+		if (!list?.length) {
+			return;
+		}
+		try {
+			const map = await aiRepo.selectMany(c, list.map(item => item.emailId));
+			for (const item of list) {
+				item.ai = map.get(item.emailId) || null;
+			}
+		} catch (e) {
+			// /init 之前的旧库还没有 email_ai 表，列表不能因此报错。
+			console.warn('attach ai meta failed:', e.message);
+			for (const item of list) {
+				item.ai = null;
+			}
 		}
 	},
 
@@ -1791,6 +1845,39 @@ const emailService = {
 		return orm(c).select().from(email).where(and(...conditions)).get();
 	},
 
+	// 按给定 id 顺序取本人的邮件摘要（语义检索结果用）。
+	async selectOwnByIds(c, userId, emailIds) {
+		const ids = [...new Set((emailIds || []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+		if (ids.length === 0) {
+			return [];
+		}
+
+		const rows = [];
+		for (const chunk of chunkForBind(ids, 1, 2)) {
+			const part = await orm(c).select({
+				emailId: email.emailId,
+				subject: email.subject,
+				name: email.name,
+				sendEmail: email.sendEmail,
+				toEmail: email.toEmail,
+				createTime: email.createTime,
+				threadKey: email.threadKey,
+				type: email.type,
+				unread: email.unread
+			}).from(email).where(and(
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.NORMAL),
+				inArray(email.emailId, chunk)
+			)).all();
+			rows.push(...part);
+		}
+
+		const map = new Map(rows.map(row => [row.emailId, row]));
+		const ordered = ids.map(id => map.get(id)).filter(Boolean);
+		await this.attachAiMeta(c, ordered);
+		return ordered;
+	},
+
 	async latest(c, params, userId) {
 		let { emailId, accountId, allReceive } = params;
 		allReceive = Number(allReceive);
@@ -1832,6 +1919,7 @@ const emailService = {
 		await attService.removeByEmailIds(c, emailIds);
 		await starService.removeByEmailIds(c, emailIds);
 		await labelService.removeByEmailIds(c, emailIds);
+		await aiRepo.removeByEmailIds(c, emailIds);
 		await this.removeRawByEmailIds(c, emailIds);
 		await orm(c).delete(email).where(inArray(email.emailId, emailIds)).run();
 	},
@@ -1851,6 +1939,7 @@ const emailService = {
 
 		await attService.removeByUserIds(c, userIds);
 		await labelService.removeByUserIds(c, userIds);
+		await aiRepo.removeByUserIds(c, userIds);
 		await orm(c).delete(email).where(inArray(email.userId, userIds)).run();
 	},
 
