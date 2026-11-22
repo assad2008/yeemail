@@ -646,28 +646,3 @@ pnpm check:i18n        # 校验中英文案是否对齐
   ```
 
 - 为角色设置合理的发信与 AI 额度，避免账号被滥用或产生意外费用。
-
-## 参与贡献
-
-欢迎提交 Issue 和 Pull Request。
-
-1. 从 `master` 拉出分支，保持改动聚焦。
-2. 如果修改了数据库结构，请在 `mail-worker/src/init/init.js` 中新增一个幂等迁移方法，并确认重复执行不会报错。
-3. 提交前运行后端的 `pnpm test` 和前端的 `pnpm check:i18n`，确保测试通过、中英文案对齐。
-4. 提交信息沿用仓库现有的 `✨ feat:`、`🐛 fix:`、`💄 style:` 等风格。
-
-## 许可证
-
-本项目采用 [MIT](LICENSE) 许可证。
-
-## 致谢
-
-感谢 Cloudflare Workers 生态，以及 Hono、Vue、Element Plus、Drizzle ORM、Resend、postal-mime 等开源项目。项目的早期架构参考了开源项目 Cloud Mail（MIT），感谢原作者与社区的贡献。
-
-## 交流
-
-[Telegram](https://t.me/cloud_mail_tg)
-
----
-
-如果这个项目对你有帮助，欢迎点一个 Star。
