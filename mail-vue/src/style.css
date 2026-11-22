@@ -119,9 +119,9 @@ button, input, select, textarea {
     --el-text-color-primary: #111827;
     --el-text-color-regular: #374151;
     --el-text-color-secondary: #6b7280;
-    --el-border-color: #e5e7ef;
-    --el-border-color-light: #eaecf4;
-    --el-border-color-lighter: #eef0f6;
+    --el-border-color: #d9dde8;
+    --el-border-color-light: #e2e6ef;
+    --el-border-color-lighter: #e8ebf2;
     --el-fill-color-light: #f3f5fa;
     --el-fill-color-lighter: #f8f9fc;
     --el-border-radius-base: 8px;
@@ -129,8 +129,8 @@ button, input, select, textarea {
     --extra-light-fill: #f9fafd;
     --settings-page-background: #f6f7fb;
     --light-ill: #f3f5fa;
-    --light-border: #e5e7ef;
-    --header-actions-border: inset 0 -1px 0 0 var(--el-border-color-lighter);
+    --light-border: #dde1eb;
+    --header-actions-border: inset 0 -1px 0 0 var(--light-border-color);
     --aside-backgound: #f6f7fb;
     --aside-text-color: #344054;
     --aside-muted-color: #667085;
@@ -142,7 +142,7 @@ button, input, select, textarea {
     --dark-border: #d0d5dd;
     --base-fill: #eef0f6;
     --regular-text-color: #475467;
-    --light-border-color: #eaecf2;
+    --light-border-color: #dde1eb;
     --aside-right-border: none;
     --choose-account-background: #eef2ff;
     --choose-account-border: rgba(79, 70, 229, 0.28);
@@ -152,7 +152,7 @@ button, input, select, textarea {
     --email-hover-background: #f2f6fc;
     --email-checked-background: #c2dbff;
     --email-right-click-background: #e8f0fe;
-    --email-row-divider: rgba(100, 121, 143, 0.14);
+    --email-row-divider: rgba(100, 121, 143, 0.2);
     --email-row-hover-shadow: inset 1px 0 0 #dadce0, inset -1px 0 0 #dadce0, 0 1px 2px 0 rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
     --email-row-action-hover: rgba(60, 64, 67, 0.08);
     --email-row-icon-color: #444746;
@@ -188,16 +188,16 @@ button, input, select, textarea {
     --el-text-color-primary: #f1f5f9;
     --el-text-color-regular: #cbd5e1;
     --el-text-color-secondary: #8b95a8;
-    --el-border-color: #252a38 !important;
-    --el-border-color-light: #222634;
-    --el-border-color-lighter: #1d212e;
+    --el-border-color: #2b3142 !important;
+    --el-border-color-light: #282d3d;
+    --el-border-color-lighter: #232838;
     --el-fill-color-light: #1a1e2a;
     --el-fill-color-lighter: #161923;
 
     --extra-light-fill: #141721;
     --settings-page-background: #0e1017;
     --light-ill: #1c202d;
-    --light-border: #252a38;
+    --light-border: #2b3142;
     --aside-backgound: #0d0f15;
     --aside-text-color: #cbd5e1;
     --aside-muted-color: #7c8599;
@@ -205,12 +205,12 @@ button, input, select, textarea {
     --aside-menu-active-color: #a5b4fc;
     --aside-menu-hover-background: rgba(255, 255, 255, 0.05);
     --account-panel-bg: #101219;
-    --header-actions-border: inset 0 -1px 0 0 var(--el-border-color-lighter);
+    --header-actions-border: inset 0 -1px 0 0 var(--light-border-color);
     --loadding-background: rgba(13, 15, 21, 0.65);
     --dark-border: #33394a;
     --base-fill: #1f2433;
     --regular-text-color: #9aa4b8;
-    --light-border-color: #222634;
+    --light-border-color: #282d3d;
     --aside-right-border: none;
     --choose-account-background: rgba(99, 102, 241, 0.14);
     --choose-account-border: rgba(129, 140, 248, 0.34);
@@ -220,7 +220,7 @@ button, input, select, textarea {
     --email-hover-background: #1d2232;
     --email-checked-background: rgba(99, 102, 241, 0.2);
     --email-right-click-background: rgba(99, 102, 241, 0.24);
-    --email-row-divider: rgba(255, 255, 255, 0.08);
+    --email-row-divider: rgba(255, 255, 255, 0.1);
     --email-row-hover-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.15), inset -1px 0 0 rgba(255, 255, 255, 0.15), 0 1px 3px 0 rgba(0, 0, 0, 0.55), 0 2px 6px 1px rgba(0, 0, 0, 0.35);
     --email-row-action-hover: rgba(255, 255, 255, 0.1);
     --email-row-icon-color: #cbd5e1;

@@ -3,7 +3,7 @@
     <div class="head-opt">
       <div class="head-title">
         <span>{{ $t('account') }}</span>
-        <span class="count-pill" v-if="accounts.length">{{ accounts.length }}</span>
+        <span class="count-pill" v-if="totalMailboxCount">{{ totalMailboxCount }}</span>
       </div>
       <div class="head-actions">
         <el-tooltip v-if="hasPerm('account:add')" :content="$t('addAccount')" placement="bottom" :show-after="400">
@@ -23,49 +23,54 @@
       <div class="account-list" v-infinite-scroll="getAccountList" :infinite-scroll-distance="600" :infinite-scroll-immediate="false">
         <div class="group-head">
           <span class="group-title">{{ $t('myMailboxes') }}</span>
-          <span class="count-pill" v-if="accounts.length">{{ accounts.length }}</span>
+          <span class="count-pill is-subtle" v-if="accounts.length">{{ accounts.length }}</span>
         </div>
         <div
-          class="item"
-          :class="itemBg(item.accountId)"
+          class="item account-item"
+          :class="[itemBg(item.accountId), { 'is-all-receive': item.allReceive }]"
           v-for="(item, index) in accounts"
           :key="item.accountId"
           @click="changeAccount(item)"
         >
-          <div class="account" :title="item.email">
-            <span class="account-local">{{ splitEmail(item.email).local }}</span>
-            <span class="account-domain" v-if="splitEmail(item.email).domain">@{{ splitEmail(item.email).domain }}</span>
-            <span class="account-unread" v-if="unreadOf(item)">{{ unreadOf(item) > 99 ? '99+' : unreadOf(item) }}</span>
-          </div>
-          <div class="opt">
-            <div class="send-email" @click.stop>
-              <el-tooltip
-                :content="item.allReceive ? $t('allReceiveOn') : $t('allReceiveOff')"
-                placement="top"
-                :show-after="400"
+          <div class="account-main">
+            <el-tooltip
+              :content="item.allReceive ? $t('allReceiveOn') : $t('allReceiveOff')"
+              placement="top"
+              :show-after="400"
+            >
+              <button
+                type="button"
+                class="account-icon"
+                :class="{ 'is-all': item.allReceive }"
+                @click.stop="setAllReceive(item)"
+                :aria-label="item.allReceive ? $t('allReceiveOn') : $t('allReceiveOff')"
               >
-                <button
-                  type="button"
-                  class="receive-pill"
-                  :class="{ 'is-all': item.allReceive }"
-                  @click="setAllReceive(item)"
-                >
-                  <svg v-if="item.allReceive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                    <path d="M22 12h-6l-2 3h-4l-2-3H2" />
-                    <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
-                  </svg>
-                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                    <rect x="2" y="4" width="20" height="16" rx="2.5" />
-                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-                  </svg>
-                  <span v-if="item.allReceive">{{ $t('allReceive') }}</span>
-                </button>
-              </el-tooltip>
+                <svg v-if="item.allReceive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" width="15" height="15">
+                  <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+                  <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+                </svg>
+                <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15">
+                  <rect x="2" y="4" width="20" height="16" rx="2.5" />
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                </svg>
+              </button>
+            </el-tooltip>
+
+            <div class="account-meta" :title="item.email">
+              <div class="account-top">
+                <span class="account-local">{{ splitEmail(item.email).local }}</span>
+                <span class="all-receive-tag" v-if="item.allReceive">{{ $t('allReceive') }}</span>
+                <span class="account-unread" v-if="unreadOf(item)">{{ unreadOf(item) > 99 ? '99+' : unreadOf(item) }}</span>
+              </div>
+              <div class="account-domain" v-if="splitEmail(item.email).domain">
+                @{{ splitEmail(item.email).domain }}
+              </div>
             </div>
-            <div class="settings" @click.stop>
+
+            <div class="account-opt" @click.stop>
               <el-tooltip :content="$t('copyAddress')" placement="top" :show-after="400">
-                <button type="button" class="mini-btn" @click.stop="copyAccount(item.email)" :aria-label="$t('copy')">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
+                <button type="button" class="mini-btn copy-btn" @click.stop="copyAccount(item.email)" :aria-label="$t('copy')">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="13.5" height="13.5">
                     <rect x="9" y="9" width="12" height="12" rx="2.5" />
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                   </svg>
@@ -94,6 +99,7 @@
                     <el-dropdown-item @click="openSignature(item)">{{ $t('setSignature') }}</el-dropdown-item>
                     <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId" @click="setAsTop(item, index)">{{ $t('pin') }}</el-dropdown-item>
                     <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId && hasPerm('account:delete')"
+                                      divided
                                       @click="remove(item)">{{ $t('delete') }}
                     </el-dropdown-item>
                   </el-dropdown-menu>
@@ -108,10 +114,12 @@
           <el-skeleton v-for="i in skeletonRows" :key="i" animated>
             <template #template>
               <div class="item skeleton-item">
-                <el-skeleton-item variant="p" style="width: 78%; height: 16px; margin-bottom: 12px; border-radius: 4px" />
-                <div style="display: flex; justify-content: space-between">
-                  <el-skeleton-item variant="text" style="width: 36px; height: 14px" />
-                  <el-skeleton-item variant="text" style="width: 44px; height: 14px" />
+                <div class="skeleton-main">
+                  <el-skeleton-item variant="rect" style="width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0" />
+                  <div class="skeleton-lines">
+                    <el-skeleton-item variant="text" style="width: 52%; height: 13px" />
+                    <el-skeleton-item variant="text" style="width: 78%; height: 11px" />
+                  </div>
                 </div>
               </div>
             </template>
@@ -119,23 +127,22 @@
         </template>
 
         <!-- Follow Loading Skeleton -->
-        <template v-if="accounts.length > 0 && !noLoading">
+        <template v-if="followLoading">
           <el-skeleton animated>
             <template #template>
               <div class="item skeleton-item">
-                <el-skeleton-item variant="p" style="width: 75%; height: 16px; margin-bottom: 12px; border-radius: 4px" />
-                <div style="display: flex; justify-content: space-between">
-                  <el-skeleton-item variant="text" style="width: 36px; height: 14px" />
-                  <el-skeleton-item variant="text" style="width: 44px; height: 14px" />
+                <div class="skeleton-main">
+                  <el-skeleton-item variant="rect" style="width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0" />
+                  <div class="skeleton-lines">
+                    <el-skeleton-item variant="text" style="width: 50%; height: 13px" />
+                    <el-skeleton-item variant="text" style="width: 74%; height: 11px" />
+                  </div>
                 </div>
               </div>
             </template>
           </el-skeleton>
         </template>
 
-        <div class="noLoading" v-if="noLoading && accounts.length > 0">
-          <div>{{ $t('noMoreData') }}</div>
-        </div>
         <div class="empty" v-if="noLoading && accounts.length === 0">
           <el-empty :image-size="72" :description="$t('noMessagesFound')"/>
         </div>
@@ -145,11 +152,11 @@
       <div class="forward-list">
         <div class="group-head">
           <span class="group-title">{{ $t('forwardSources') }}</span>
-          <span class="count-pill" v-if="forwardSources.length">{{ forwardSources.length }}</span>
+          <span class="count-pill is-subtle" v-if="forwardSources.length">{{ forwardSources.length }}</span>
           <span class="group-actions">
             <el-tooltip v-if="hasPerm('account:add')" :content="$t('addForwardSource')" placement="bottom" :show-after="400">
-              <button type="button" class="icon-btn icon-btn-primary" @click="openAddForward" :aria-label="$t('addForwardSource')">
-                <Icon icon="ion:add-outline" width="16" height="16" />
+              <button type="button" class="icon-btn icon-btn-primary is-sm" @click="openAddForward" :aria-label="$t('addForwardSource')">
+                <Icon icon="ion:add-outline" width="15" height="15" />
               </button>
             </el-tooltip>
           </span>
@@ -333,6 +340,7 @@ const showAdd = ref(false)
 const addLoading = ref(false);
 const domainList = computed(() => settingStore.domainList)
 const accounts = reactive([])
+const totalMailboxCount = computed(() => accounts.length + forwardSources.value.length)
 const noLoading = ref(false)
 const loading = ref(false)
 const followLoading = ref(false);
@@ -858,16 +866,21 @@ function submit() {
     font-size: 13px;
     font-weight: 600;
     color: var(--regular-text-color);
+  }
 
-    .count-pill {
-      font-size: 11px;
-      font-weight: 600;
-      line-height: 1;
-      padding: 3px 7px;
-      border-radius: 999px;
-      background: var(--base-fill);
-      color: var(--secondary-text-color);
-      font-variant-numeric: tabular-nums;
+  .count-pill {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: var(--base-fill);
+    color: var(--secondary-text-color);
+    font-variant-numeric: tabular-nums;
+
+    &.is-subtle {
+      font-size: 10.5px;
+      padding: 2px 6px;
     }
   }
 
@@ -887,6 +900,12 @@ function submit() {
     color: var(--regular-text-color);
     cursor: pointer;
     transition: background-color 0.15s ease, color 0.15s ease;
+
+    &.is-sm {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+    }
 
     &:hover {
       background: var(--base-fill);
@@ -919,19 +938,10 @@ function submit() {
       align-items: center;
       padding: 40px 0;
     }
-
-    .noLoading {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      padding: 12px 0 18px;
-      font-size: 12px;
-      color: var(--secondary-text-color);
-    }
   }
 
   .account-list {
-    padding: 8px;
+    padding: 10px 8px 8px;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -941,7 +951,8 @@ function submit() {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 2px 4px 0;
+    min-height: 24px;
+    padding: 0 4px 2px;
 
     .group-title {
       font-size: 11.5px;
@@ -959,12 +970,12 @@ function submit() {
   }
 
   .forward-list {
-    padding: 12px 8px 8px;
+    padding: 10px 8px 12px;
     display: flex;
     flex-direction: column;
     gap: 6px;
     border-top: 1px solid var(--light-border-color);
-    margin-top: 4px;
+    margin-top: 2px;
   }
 
   .forward-item {
@@ -973,13 +984,13 @@ function submit() {
     .forward-main {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
       min-width: 0;
     }
 
     .provider-icon {
-      width: 26px;
-      height: 26px;
+      width: 28px;
+      height: 28px;
       flex-shrink: 0;
       border-radius: 8px;
       display: inline-flex;
@@ -1001,6 +1012,7 @@ function submit() {
       min-width: 0;
       font-size: 13px;
       font-weight: 500;
+      line-height: 1.3;
       color: var(--el-text-color-primary);
 
       .forward-name-text {
@@ -1013,6 +1025,7 @@ function submit() {
     .forward-sub {
       margin-top: 2px;
       font-size: 11.5px;
+      line-height: 1.3;
       color: var(--secondary-text-color);
       overflow: hidden;
       white-space: nowrap;
@@ -1086,120 +1099,197 @@ function submit() {
     }
   }
 
+  .account-unread {
+    padding: 0 5px;
+    min-width: 17px;
+    height: 16px;
+    border-radius: 8px;
+    background: var(--el-color-primary);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
   .item {
     position: relative;
     background-color: var(--surface-card);
     border: 1px solid var(--el-border-color-lighter);
     border-radius: 10px;
-    padding: 10px 11px;
+    padding: 9px 10px;
     cursor: pointer;
     transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 
     &:hover {
       border-color: var(--light-border);
       background-color: var(--el-bg-color);
+      box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.07);
+    }
+  }
+
+  .account-item {
+    .account-main {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
     }
 
-    .account {
-      font-size: 13.5px;
-      line-height: 1.35;
-      margin-bottom: 10px;
+    .account-icon {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--base-fill);
+      color: var(--regular-text-color);
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+
+      &:hover {
+        background: var(--el-color-primary-light-9);
+        color: var(--el-color-primary);
+      }
+
+      &:active {
+        transform: scale(0.95);
+      }
+
+      &.is-all {
+        background: var(--el-color-primary);
+        color: #fff;
+
+        &:hover {
+          background: var(--el-color-primary-dark-2);
+          color: #fff;
+        }
+      }
+    }
+
+    .account-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .account-top {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      line-height: 1.3;
+    }
+
+    .account-local {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--el-text-color-primary);
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
-
-      .account-local {
-        font-weight: 500;
-        color: var(--el-text-color-primary);
-      }
-
-      .account-domain {
-        font-weight: 400;
-        color: var(--secondary-text-color);
-      }
-
-      .account-unread {
-        margin-left: 6px;
-        padding: 0 5px;
-        min-width: 17px;
-        height: 16px;
-        border-radius: 8px;
-        background: var(--el-color-primary);
-        color: #fff;
-        font-size: 10.5px;
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        vertical-align: 1px;
-        font-variant-numeric: tabular-nums;
-      }
     }
 
-    .opt {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
+    .all-receive-tag {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: var(--el-color-primary-light-9);
+      color: var(--el-color-primary);
+    }
 
-      .settings {
-        display: inline-flex;
-        align-items: center;
-        gap: 2px;
+    .account-domain {
+      margin-top: 2px;
+      font-size: 11.5px;
+      line-height: 1.3;
+      color: var(--secondary-text-color);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .account-opt {
+      display: inline-flex;
+      align-items: center;
+      gap: 1px;
+      flex-shrink: 0;
+    }
+
+    @media (hover: hover) {
+      .copy-btn {
+        opacity: 0.55;
       }
 
-      .send-email {
-        display: inline-flex;
-        align-items: center;
+      &:hover .copy-btn {
+        opacity: 1;
       }
     }
   }
 
   .skeleton-item {
     cursor: default;
+
+    &:hover {
+      border-color: var(--el-border-color-lighter);
+      background-color: var(--surface-card);
+      box-shadow: none;
+    }
+
+    .skeleton-main {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .skeleton-lines {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
   }
 
   .item-choose {
     background: var(--choose-account-background);
     border-color: var(--choose-account-border);
 
+    &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 10px;
+      bottom: 10px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--el-color-primary);
+    }
+
     &:hover {
       background: var(--choose-account-background);
       border-color: var(--choose-account-border);
+      box-shadow: none;
     }
 
-    .account .account-local {
+    .account-icon:not(.is-all) {
+      background: var(--el-color-primary-light-8);
+      color: var(--el-color-primary);
+    }
+
+    .account-local,
+    .forward-name {
       font-weight: 600;
       color: var(--el-color-primary);
     }
-  }
 
-  .receive-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 24px;
-    padding: 0 7px;
-    border-radius: 6px;
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--secondary-text-color);
-    cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
-
-    &:hover {
-      background: var(--base-fill);
-      color: var(--el-text-color-primary);
-    }
-
-    &.is-all {
-      background: var(--el-color-primary-light-9);
-      color: var(--el-color-primary);
-      padding: 0 8px;
-
-      &:hover {
-        background: var(--el-color-primary-light-8);
-      }
+    .copy-btn {
+      opacity: 1;
     }
   }
 
@@ -1212,7 +1302,7 @@ function submit() {
     justify-content: center;
     color: var(--secondary-text-color);
     cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 
     &:hover {
       background: var(--base-fill);
