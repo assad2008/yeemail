@@ -7,8 +7,54 @@ const QUOTE_MARKERS = [
 	/\n在\s*\d{4}.{0,60}写道[：:]/
 ];
 
-// 邮件正文清洗：去引用链、去零宽字符，再按 7:3 保留头尾。
-export function extractCleanBody(source = {}, maxChars = 3500) {
+// 转发邮件的外壳：转发者签名 + "---------- Forwarded message ---------" + 邮件头块 + 真正的正文。
+// 翻译/总结只该看最后那部分，否则模型会去翻「发件人 / Date / Subject / To」和签名。
+const FORWARD_MARKERS = [
+	/^-{2,}\s*(?:forwarded message|转发的邮件|转发邮件|转发消息)\s*-{2,}\s*$/im,
+	/^begin forwarded message:?\s*$/im
+];
+
+// 转发头里的字段：From/发件人、Date、Subject、To、Cc…（大小写不敏感，中英文冒号都吃）
+const MAIL_HEADER_LINE = /^(?:发件人|发件日期|发送时间|发送日期|收件人|抄送|密送|主题|日期|from|sent|date|to|cc|bcc|subject|reply-to)\s*[:：]/i;
+
+// 转发标记之前若是这类内容，基本就是转发者自己的签名/寒暄，不应该送去翻译。
+const SIGNATURE_HINT = /(best\s+regards|kind\s+regards|^regards\b|sent\s+from\s+my|发自我的|此致|敬礼|顺颂商祺)/im;
+
+function stripForwardWrapper(body) {
+	for (const marker of FORWARD_MARKERS) {
+		const match = marker.exec(body);
+		if (!match) {
+			continue;
+		}
+
+		const before = body.slice(0, match.index).trim();
+		const lines = body.slice(match.index + match[0].length).split('\n');
+
+		// 跳过紧随标记的邮件头与空行，剩下的才是转发正文。
+		let index = 0;
+		while (index < lines.length) {
+			const line = lines[index].trim();
+			if (line && !MAIL_HEADER_LINE.test(line)) {
+				break;
+			}
+			index++;
+		}
+
+		const after = lines.slice(index).join('\n').trim();
+		if (!after) {
+			// 只有转发头、没有正文，保持原样交给上层。
+			return body;
+		}
+
+		const keepBefore = before && !SIGNATURE_HINT.test(before) ? `${before}\n\n` : '';
+		return `${keepBefore}${after}`.trim();
+	}
+
+	return body;
+}
+
+// 正文归一化：剥转发外壳、去引用链、去零宽字符。不做长度截断，交给调用方决定。
+function normalizeBody(source = {}) {
 	const text = emailUtils.formatText(source.text || '');
 	const htmlText = emailUtils.htmlToText(source.html || source.content || '');
 	let body = text && text.length >= 40 ? text : (htmlText || text);
@@ -17,6 +63,8 @@ export function extractCleanBody(source = {}, maxChars = 3500) {
 		return '';
 	}
 
+	body = stripForwardWrapper(body);
+
 	for (const marker of QUOTE_MARKERS) {
 		const index = body.search(marker);
 		// 太靠前说明命中的是正文本身，别把整封信切没。
@@ -24,6 +72,17 @@ export function extractCleanBody(source = {}, maxChars = 3500) {
 			body = body.slice(0, index).trim();
 			break;
 		}
+	}
+
+	return body.trim();
+}
+
+// 邮件正文清洗：归一化后按 7:3 保留头尾。
+export function extractCleanBody(source = {}, maxChars = 3500) {
+	let body = normalizeBody(source);
+
+	if (!body) {
+		return '';
 	}
 
 	if (body.length > maxChars) {
@@ -79,38 +138,94 @@ export function buildInboundMessages({ from, subject, authSummary, body }) {
 	];
 }
 
-// 把正文切成有序段落：过滤空行/纯链接/纯符号，过短的行与上一段合并。
+// 单次翻译预算：4500 字源文约 1500 tokens 译文，实测 8~10 秒内可完成，
+// 再大容易撞上 Workers AI 的长请求抖动。
+const PARAGRAPH_MAX_TOTAL = 4500;
+const PARAGRAPH_MAX_ITEM = 1200;
+const PARAGRAPH_MAX_COUNT = 40;
+
+// 单块过长时按句末标点切开，实在没有标点再按长度硬切：
+// 保证长邮件也能拿到可翻译的片段，而不是整段被预算挡掉。
+function splitLongBlock(block, maxLen) {
+	const pieces = [];
+	let current = '';
+
+	for (const sentence of block.split(/(?<=[。！？；.!?;])\s*/)) {
+		if (!sentence) {
+			continue;
+		}
+		if (sentence.length > maxLen) {
+			if (current) {
+				pieces.push(current);
+				current = '';
+			}
+			for (let index = 0; index < sentence.length; index += maxLen) {
+				pieces.push(sentence.slice(index, index + maxLen));
+			}
+			continue;
+		}
+		if (current && current.length + sentence.length > maxLen) {
+			pieces.push(current);
+			current = '';
+		}
+		current += sentence;
+	}
+
+	if (current) {
+		pieces.push(current);
+	}
+	return pieces.filter(Boolean);
+}
+
+// 翻译只关心文字：图片占位、追踪链接、裸 URL 都是噪声，送进去只会被原样抄回来。
+function stripTranslationNoise(body) {
+	return String(body || '')
+		.replace(/\[(?:image|cid|attachment):[^\]]*\]/gi, ' ')
+		.replace(/<https?:\/\/[^>\s]+>/gi, ' ')
+		.replace(/https?:\/\/\S+/gi, ' ')
+		.replace(/[ \t]{2,}/g, ' ')
+		.trim();
+}
+
+// 把正文切成有序段落：先按空行分块（块内单换行折叠成空格），
+// 再过滤纯链接/纯符号，最后按总字数预算截取。
 export function splitParagraphs({ html = '', text = '' } = {}) {
-	const body = extractCleanBody({ html, text }, 8000);
+	// 先剥链接再分段：截断可能把长链接切成两半，留下无法识别的尾巴。
+	const body = stripTranslationNoise(normalizeBody({ html, text }));
 	if (!body) {
 		return [];
 	}
 
-	const rawLines = body
-		.split('\n')
-		.map(line => line.trim())
-		.filter(line => line && !/^https?:\/\/\S+$/i.test(line) && !/^[-=_*·•\s]+$/.test(line));
+	const blocks = body
+		.split(/\n{2,}/)
+		.map(block => block
+			.split('\n')
+			.map(line => line.trim())
+			.filter(line => line && !/^https?:\/\/\S+$/i.test(line) && !/^[-=_*·•\s]+$/.test(line))
+			.join(' ')
+			.trim())
+		.filter(Boolean);
 
 	const paragraphs = [];
-	for (const line of rawLines) {
-		const last = paragraphs[paragraphs.length - 1];
-		if (last && (last.length < 12 || line.length < 12)) {
-			paragraphs[paragraphs.length - 1] = `${last} ${line}`.trim();
-			continue;
+	let used = 0;
+
+	for (const block of blocks) {
+		const pieces = block.length > PARAGRAPH_MAX_ITEM ? splitLongBlock(block, PARAGRAPH_MAX_ITEM) : [block];
+		for (const piece of pieces) {
+			if (paragraphs.length >= PARAGRAPH_MAX_COUNT) {
+				return paragraphs;
+			}
+			const remain = PARAGRAPH_MAX_TOTAL - used;
+			if (remain < 20) {
+				return paragraphs;
+			}
+			const item = piece.length > remain ? piece.slice(0, remain) : piece;
+			paragraphs.push(item);
+			used += item.length;
 		}
-		paragraphs.push(line);
 	}
 
-	return paragraphs.join('\n').split(/\n{2,}/).map(item => item.trim()).filter(Boolean)
-		.slice(0, 40)
-		.reduce((list, item) => {
-			const used = list.reduce((sum, text) => sum + text.length, 0);
-			if (used + item.length > 6000) {
-				return list;
-			}
-			list.push(item.slice(0, 2000));
-			return list;
-		}, []);
+	return paragraphs;
 }
 
 export function buildSummaryMessages({ from, subject, body, threadMode = false }) {

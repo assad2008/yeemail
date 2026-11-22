@@ -39,6 +39,9 @@ export const AI_DEFAULT_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
 export const AI_STREAM_TIMEOUT_MS = 30000;
 export const AI_JSON_TIMEOUT_MS = 12000;
 
+// 译文缓存版本：正文清洗规则一变就 +1，让按旧规则翻出来的缓存自动失效。
+export const AI_TRANSLATION_CACHE_VERSION = 2;
+
 export default {
 	aiProviderConst,
 	aiStatusConst,

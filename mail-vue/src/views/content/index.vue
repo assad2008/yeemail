@@ -212,9 +212,17 @@
 
           <AiEmailBar :email="email" :thread-mode="isThread" />
 
-          <div class="body-surface" :class="[!email.attList?.length ? 'bottom-distance' : '', email.content ? 'is-html' : 'is-text']">
+          <div class="body-tools" v-if="aiStore.enabled && (email.content || email.text)">
+            <button type="button" class="body-tool-btn" :disabled="translatingBody" @click="toggleBodyTranslation">
+              <Icon :icon="showTranslatedBody ? 'mdi:translate-off' : 'mdi:translate'" width="14" height="14" />
+              <span>{{ translatingBody ? $t('aiTranslating') : showTranslatedBody ? $t('aiShowOriginal') : $t('aiTranslateBody') }}</span>
+            </button>
+            <span v-if="translateBodyError" class="body-tool-error">{{ translateBodyError }}</span>
+          </div>
+
+          <div class="body-surface" :class="[!email.attList?.length ? 'bottom-distance' : '', bodyHtml ? 'is-html' : 'is-text']">
             <el-scrollbar class="htm-scrollbar">
-              <ShadowHtml class="shadow-html" :html="formatImage(email.content)" v-if="email.content" />
+              <ShadowHtml class="shadow-html" :html="formatImage(bodyHtml)" v-if="bodyHtml" />
               <pre v-else class="email-text">{{ email.text }}</pre>
             </el-scrollbar>
           </div>
@@ -308,6 +316,8 @@ import { hasPerm } from "@/perm/perm.js";
 import { useI18n } from "vue-i18n";
 import { EmailUnreadEnum } from "@/enums/email-enum.js";
 import { sanitizeEmailHtml } from "@/utils/email-html.js";
+import { aiTranslateBody } from "@/request/ai.js";
+import { useAiStore } from "@/store/ai.js";
 
 const { t } = useI18n()
 const uiStore = useUiStore();
@@ -351,6 +361,56 @@ const email = computed(() => emailStore.contentData.email || {
   text: '',
   recipient: '[]',
 })
+
+// 正文内联翻译：译文直接替换正文渲染，可一键切回原文。
+const aiStore = useAiStore()
+const translatedBodyHtml = ref('')
+const translatingBody = ref(false)
+const showTranslatedBody = ref(false)
+const translateBodyError = ref('')
+
+const bodyHtml = computed(() => (
+  showTranslatedBody.value && translatedBodyHtml.value
+    ? translatedBodyHtml.value
+    : (email.value.content || '')
+))
+
+function resetBodyTranslation() {
+  translatedBodyHtml.value = ''
+  translatingBody.value = false
+  showTranslatedBody.value = false
+  translateBodyError.value = ''
+}
+
+async function toggleBodyTranslation() {
+  if (showTranslatedBody.value) {
+    showTranslatedBody.value = false
+    return
+  }
+  if (translatedBodyHtml.value) {
+    showTranslatedBody.value = true
+    return
+  }
+  if (translatingBody.value || !email.value.emailId) return
+
+  translatingBody.value = true
+  translateBodyError.value = ''
+  try {
+    const data = await aiTranslateBody({ emailId: email.value.emailId })
+    if (!data?.html || !data.translated) {
+      translateBodyError.value = t('aiTranslateEmpty')
+      return
+    }
+    translatedBodyHtml.value = data.html
+    showTranslatedBody.value = true
+  } catch (error) {
+    translateBodyError.value = error?.message || t('aiUnavailable')
+  } finally {
+    translatingBody.value = false
+  }
+}
+
+watch(() => email.value?.emailId, () => resetBodyTranslation())
 
 const isDeletedMailbox = computed(() => emailStore.contentData.delType === 'deleted')
 
@@ -1437,6 +1497,43 @@ const handleDelete = () => {
       width: fit-content;
       margin-top: 12px;
       border-radius: 10px;
+    }
+  }
+
+  .body-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 8px;
+
+    .body-tool-error {
+      font-size: 12px;
+      color: var(--el-color-danger);
+    }
+  }
+
+  .body-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--light-border-color);
+    background: transparent;
+    color: var(--el-text-color-secondary);
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: color 150ms ease, border-color 150ms ease;
+
+    &:hover:not(:disabled) {
+      border-color: var(--el-color-primary);
+      color: var(--el-color-primary);
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
     }
   }
 

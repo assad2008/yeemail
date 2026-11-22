@@ -15,6 +15,11 @@ export function aiTranslate(payload) {
 	return http.post('/ai/translate', payload, { noMsg: true });
 }
 
+// 正文内联翻译：返回翻译后的整封 HTML，直接替换正文渲染。
+export function aiTranslateBody(payload) {
+	return http.post('/ai/translateBody', payload, { noMsg: true });
+}
+
 export function aiSmartReplies(payload) {
 	return http.post('/ai/smartReplies', payload, { noMsg: true });
 }

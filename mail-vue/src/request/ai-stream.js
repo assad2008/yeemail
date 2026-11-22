@@ -139,29 +139,4 @@ export async function aiStream(path, payload, handlers = {}) {
 	}
 }
 
-/**
- * 下载日程 .ics：需要带 Authorization 头，不能用 window.open。
- * 后端出错时返回 JSON 信封，这里解析成异常。
- */
-export async function aiCalendarBlob(emailId) {
-	const response = await fetch(`${BASE}/ai/calendar?emailId=${encodeURIComponent(emailId)}`, {
-		headers: authHeaders()
-	});
-	const contentType = response.headers.get('content-type') || '';
-
-	if (contentType.includes('application/json')) {
-		const body = await response.json().catch(() => null);
-		if (body?.code === 401) {
-			handleUnauthorized();
-			throw new Error('unauthorized');
-		}
-		throw new Error(body?.message || 'AI request failed');
-	}
-
-	if (!response.ok) {
-		throw new Error(`AI request failed (${response.status})`);
-	}
-	return response.blob();
-}
-
 export default aiStream;

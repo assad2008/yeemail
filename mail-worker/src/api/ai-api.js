@@ -3,6 +3,7 @@ import app from '../hono/hono';
 import aiService from '../service/ai-service';
 import aiQuota from '../service/ai/ai-quota';
 import aiParser from '../service/ai/ai-parser';
+import aiHtml from '../service/ai/ai-html';
 import emailService from '../service/email-service';
 import aiDigestService from '../service/ai/ai-digest-service';
 import aiSemanticService from '../service/ai/ai-semantic-service';
@@ -12,7 +13,7 @@ import result from '../model/result';
 import BizError from '../error/biz-error';
 import { t } from '../i18n/i18n';
 import userContext from '../security/user-context';
-import { aiActionConst } from '../const/ai-const';
+import { aiActionConst, AI_TRANSLATION_CACHE_VERSION } from '../const/ai-const';
 
 const MAX_BATCH = 50;
 const MAX_SELECTION = 1500;
@@ -188,11 +189,15 @@ app.post('/ai/translate', async (c) => {
 	if (!force) {
 		const cache = await aiService.detailCache(c, emailId, userId);
 		const cached = cache.translations?.[targetLang];
-		const cachedItems = Array.isArray(cached?.items)
-			? cached.items
-			: (Array.isArray(cached?.paragraphs)
-				? cached.paragraphs.map(text => ({ source: '', text }))
-				: []);
+		// 旧版本缓存（没有 version 字段）可能是按错误正文翻出来的，直接作废重翻。
+		const fresh = Number(cached?.version) === AI_TRANSLATION_CACHE_VERSION;
+		const cachedItems = fresh
+			? (Array.isArray(cached.items)
+				? cached.items
+				: (Array.isArray(cached.paragraphs)
+					? cached.paragraphs.map(text => ({ source: '', text }))
+					: []))
+			: [];
 		if (cachedItems.length) {
 			aiService.scheduleUsage(c, aiService.recordUsage(c, {
 				userId,
@@ -236,8 +241,11 @@ app.post('/ai/translate', async (c) => {
 	const translated = payload.paragraphs.map((text, index) => payload.translated[index] || text);
 	const items = payload.paragraphs.map((source, index) => ({ source, text: translated[index] }));
 
-	aiService.scheduleUsage(c, aiService.saveTranslation(c, emailId, userId, targetLang, items)
-		.catch(error => console.warn('ai translation cache write failed:', error?.message)));
+	// 没有可翻译正文时不写缓存，避免留下空译文让下次永远命中不了。
+	if (items.length) {
+		aiService.scheduleUsage(c, aiService.saveTranslation(c, emailId, userId, targetLang, items)
+			.catch(error => console.warn('ai translation cache write failed:', error?.message)));
+	}
 
 	noCache(c);
 	return streamSSE(c, async (stream) => {
@@ -253,6 +261,111 @@ app.post('/ai/translate', async (c) => {
 		}
 		await stream.writeSSE({ event: 'done', data: JSON.stringify({ ok: true, targetLang }) });
 	});
+});
+
+// 正文内联翻译：把译文直接写回 HTML，前端用同一块正文区域渲染，不再单开卡片。
+app.post('/ai/translateBody', async (c) => {
+	const body = await c.req.json().catch(() => ({}));
+	const emailId = Number(body.emailId);
+	const force = Boolean(body.force);
+	const targetLang = aiService.normalizeLang(body.targetLang || c.req.header('accept-language'));
+	const { userId, emailRow } = await requireEmail(c, emailId);
+
+	const html = emailRow.content || aiHtml.textToHtml(emailRow.text);
+	const { document, nodes } = aiHtml.parseHtmlBlocks(html);
+	if (nodes.length === 0) {
+		return c.json(result.ok({ html, targetLang, total: 0, translated: 0, cached: false }));
+	}
+
+	// 一次模型调用能覆盖的块：超出预算的块保持原文，避免整封长邮件翻译超时。
+	const texts = [];
+	let used = 0;
+	for (const node of nodes) {
+		if (texts.length >= 40 || used + node.text.length > 4500) {
+			break;
+		}
+		texts.push(node.text);
+		used += node.text.length;
+	}
+	if (texts.length === 0) {
+		return c.json(result.ok({ html, targetLang, total: nodes.length, translated: 0, cached: false }));
+	}
+
+	const cacheKey = `html:${targetLang}`;
+	const cache = await aiService.detailCache(c, emailId, userId);
+	const cached = cache.translations?.[cacheKey];
+	const hit = !force
+		&& Number(cached?.version) === AI_TRANSLATION_CACHE_VERSION
+		&& Array.isArray(cached.items)
+		&& cached.items.length === texts.length
+		&& cached.items.every((item, index) => item?.source === texts[index]);
+
+	if (hit) {
+		aiHtml.applyHtmlBlocks(nodes, cached.items.map(item => item.text));
+		aiService.scheduleUsage(c, aiService.recordUsage(c, {
+			userId,
+			day: aiQuota.dayKey(),
+			action: aiActionConst.TRANSLATE,
+			provider: 'cache',
+			model: '',
+			cacheHitCount: 1
+		}));
+		return c.json(result.ok({
+			html: aiHtml.serializeHtml(document),
+			targetLang,
+			total: nodes.length,
+			translated: texts.length,
+			cached: true
+		}));
+	}
+
+	const limits = await aiQuota.roleLimits(c, userId);
+	await aiQuota.consumeActive(c, userId, limits.active);
+
+	let payload;
+	try {
+		payload = await aiService.translateTexts(c, { texts, targetLang });
+	} catch (error) {
+		await aiQuota.refundActive(c, userId).catch(() => {});
+		console.warn('ai translate body failed:', error?.message);
+		throw new BizError(t('aiUnavailable'), 502);
+	}
+
+	if (payload.translated.every(text => !text)) {
+		await aiQuota.refundActive(c, userId).catch(() => {});
+		console.warn('ai translate body empty result:', aiService.normalizeLang(targetLang));
+		throw new BizError(t('aiUnavailable'), 502);
+	}
+
+	const translated = payload.paragraphs.map((source, index) => payload.translated[index] || source);
+	aiHtml.applyHtmlBlocks(nodes, translated);
+
+	aiService.scheduleUsage(c, aiService.recordUsage(c, {
+		userId,
+		day: aiQuota.dayKey(),
+		action: aiActionConst.TRANSLATE,
+		provider: payload.provider,
+		model: payload.model,
+		requestCount: 1,
+		successCount: 1,
+		promptTokens: payload.usage?.promptTokens || 0,
+		completionTokens: payload.usage?.completionTokens || 0,
+		totalTokens: payload.usage?.totalTokens || 0,
+		estimatedCount: payload.usage?.estimated ? 1 : 0,
+		latencyMsSum: payload.latencyMs
+	}));
+
+	aiService.scheduleUsage(c, aiService.saveTranslation(c, emailId, userId, cacheKey,
+		texts.map((source, index) => ({ source, text: translated[index] })))
+		.catch(error => console.warn('ai translation cache write failed:', error?.message)));
+
+	return c.json(result.ok({
+		html: aiHtml.serializeHtml(document),
+		targetLang,
+		total: nodes.length,
+		translated: texts.length,
+		cached: false
+	}));
 });
 
 // 划词翻译：纯流式，不写缓存。

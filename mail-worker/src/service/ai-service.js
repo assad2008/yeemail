@@ -95,12 +95,24 @@ const aiService = {
 			return { paragraphs: [], translated: [], usage: null, provider: '', model: '', latencyMs: 0 };
 		}
 
+		return this.translateTexts(c, { texts: paragraphs, targetLang });
+	},
+
+	// 按编号翻译一组文本；纯文本分段与 HTML 正文块共用这一条链路。
+	async translateTexts(c, { texts, targetLang }) {
+		const paragraphs = (texts || []).map(text => String(text || ''));
+		if (paragraphs.length === 0) {
+			return { paragraphs: [], translated: [], usage: null, provider: '', model: '', latencyMs: 0 };
+		}
+
 		const started = Date.now();
 		const result = await aiProvider.chatJson(c, {
 			tier: 'smart',
 			messages: aiPrompt.buildTranslateMessages({ paragraphs, targetLang }),
-			maxTokens: 2400,
+			// 分段上限 4500 字，译文按中文约 0.3 字/源字符估算，留足 reasoning 余量。
+			maxTokens: 4096,
 			temperature: 0.2,
+			timeoutMs: 25000,
 			jsonMode: true
 		});
 

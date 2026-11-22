@@ -1,7 +1,7 @@
 import { eq, inArray, sql } from 'drizzle-orm';
 import orm from '../../entity/orm';
 import emailAi from '../../entity/email-ai';
-import { aiStatusConst } from '../../const/ai-const';
+import { aiStatusConst, AI_TRANSLATION_CACHE_VERSION } from '../../const/ai-const';
 import { chunkForBind } from '../../lib/d1-limit';
 
 const META_COLUMNS = `email_id, summary, category, priority, otp_code, magic_link,
@@ -111,7 +111,7 @@ const aiRepo = {
 
 	async saveTranslation(c, emailId, userId, lang, items) {
 		const { translations } = await this.getDetail(c, emailId, userId);
-		const next = { ...translations, [lang]: { items, updateTime: Date.now() } };
+		const next = { ...translations, [lang]: { version: AI_TRANSLATION_CACHE_VERSION, items, updateTime: Date.now() } };
 
 		// 只保留最近两种语言，避免单行体积无限增长。
 		const entries = Object.entries(next)

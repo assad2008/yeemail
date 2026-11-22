@@ -5,10 +5,6 @@
         <Icon icon="mdi:creation" width="15" height="15" />
         <span>{{ summaryText ? $t('aiRegenerate') : $t('aiSummary') }}</span>
       </button>
-      <button type="button" class="ai-btn" :disabled="translating" @click="runTranslate(false)">
-        <Icon icon="mdi:translate" width="15" height="15" />
-        <span>{{ $t('aiTranslate') }}</span>
-      </button>
       <span v-if="aiStore.activeLimit > 0" class="ai-quota">
         {{ $t('aiTodayUsage', { used: aiStore.activeUsed, limit: aiStore.activeLimit }) }}
       </span>
@@ -18,12 +14,8 @@
       <button v-if="meta?.magicLink" type="button" class="ai-chip" @click="openMagicLink">
         {{ $t('aiOpenLink') }} · {{ linkHost }}
       </button>
-      <button type="button" class="ai-chip" :disabled="calendarLoading" @click="downloadCalendar">
-        <Icon icon="mdi:calendar-plus" width="13" height="13" />
-        {{ $t('aiAddCalendar') }}
-      </button>
       <span class="ai-spacer"></span>
-      <button v-if="summaryText || translationPairs.length" type="button" class="ai-btn ai-ghost" @click="reset">
+      <button v-if="summaryText" type="button" class="ai-btn ai-ghost" @click="reset">
         {{ $t('aiCollapse') }}
       </button>
     </div>
@@ -72,21 +64,6 @@
       <div v-if="summaryLoading" class="ai-skeleton"><span></span><span></span><span></span></div>
       <p v-if="summaryError" class="ai-error">{{ summaryError }}</p>
     </div>
-
-    <div v-if="translationPairs.length || translating || translationError" class="ai-card">
-      <div class="ai-card-title">
-        <span>{{ $t('aiTranslate') }}</span>
-        <span v-if="translationCached" class="ai-badge">{{ $t('aiCached') }}</span>
-      </div>
-      <div v-if="translating && !translationPairs.length" class="ai-skeleton"><span></span><span></span><span></span></div>
-      <div class="ai-pairs">
-        <div v-for="(pair, index) in translationPairs" :key="index" class="ai-pair">
-          <p class="ai-source">{{ pair.source }}</p>
-          <p class="ai-target">{{ pair.text }}</p>
-        </div>
-      </div>
-      <p v-if="translationError" class="ai-error">{{ translationError }}</p>
-    </div>
   </section>
 </template>
 
@@ -96,33 +73,27 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Icon } from '@iconify/vue'
 import { useAiStore } from '@/store/ai.js'
-import { aiStream, aiCalendarBlob } from '@/request/ai-stream.js'
+import { aiStream } from '@/request/ai-stream.js'
 
 const props = defineProps({
   email: { type: Object, default: () => ({}) },
   threadMode: { type: Boolean, default: false }
 })
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const aiStore = useAiStore()
 
 const summaryText = ref('')
 const summaryLoading = ref(false)
 const summaryCached = ref(false)
 const summaryError = ref('')
-const translationPairs = ref([])
-const translating = ref(false)
-const translationCached = ref(false)
-const translationError = ref('')
 
 const askQuestion = ref('')
 const askText = ref('')
 const askLoading = ref(false)
 const askError = ref('')
-const calendarLoading = ref(false)
 
 let summaryController = null
-let translateController = null
 let askController = null
 
 const emailId = computed(() => Number(props.email?.emailId || 0))
@@ -135,29 +106,22 @@ const linkHost = computed(() => {
     return ''
   }
 })
-const targetLang = computed(() => (String(locale.value).startsWith('zh') ? 'zh-CN' : 'en'))
 
 function reset() {
   abortAll()
   summaryText.value = ''
   summaryCached.value = false
   summaryError.value = ''
-  translationPairs.value = []
-  translationCached.value = false
-  translationError.value = ''
   askText.value = ''
   askError.value = ''
 }
 
 function abortAll() {
   summaryController?.abort()
-  translateController?.abort()
   askController?.abort()
   summaryController = null
-  translateController = null
   askController = null
   summaryLoading.value = false
-  translating.value = false
   askLoading.value = false
 }
 
@@ -194,34 +158,6 @@ async function runSummary(force = false) {
   })
 }
 
-async function runTranslate(force = false) {
-  if (!emailId.value || translating.value) return
-  translateController?.abort()
-  translateController = new AbortController()
-  translationPairs.value = []
-  translationCached.value = false
-  translationError.value = ''
-  translating.value = true
-
-  await aiStream('/ai/translate', { emailId: emailId.value, targetLang: targetLang.value, force }, {
-    signal: translateController.signal,
-    onParagraph: data => {
-      translationPairs.value[data.index] = { source: data.source || '', text: data.text || '' }
-    },
-    onDone: data => {
-      translating.value = false
-      translationCached.value = Boolean(data?.cached)
-      if (Array.isArray(data?.items) && data.items.length) {
-        translationPairs.value = data.items
-      }
-    },
-    onError: error => {
-      translating.value = false
-      translationError.value = errorText(error)
-    }
-  })
-}
-
 async function runAsk() {
   const question = askQuestion.value.trim()
   if (!question || askLoading.value || !emailId.value) return
@@ -240,24 +176,6 @@ async function runAsk() {
       askError.value = errorText(error)
     }
   })
-}
-
-async function downloadCalendar() {
-  if (calendarLoading.value || !emailId.value) return
-  calendarLoading.value = true
-  try {
-    const blob = await aiCalendarBlob(emailId.value)
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'event.ics'
-    link.click()
-    URL.revokeObjectURL(url)
-  } catch (error) {
-    ElMessage({ message: error?.message || t('aiNoEvent'), type: 'warning', plain: true })
-  } finally {
-    calendarLoading.value = false
-  }
 }
 
 async function copyCode() {
@@ -442,36 +360,6 @@ onBeforeUnmount(abortAll)
   to {
     visibility: hidden;
   }
-}
-
-.ai-pairs {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: 320px;
-  overflow: auto;
-}
-
-.ai-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  font-size: 12.5px;
-  line-height: 1.6;
-
-  @media (max-width: 767px) {
-    grid-template-columns: 1fr;
-  }
-}
-
-.ai-source {
-  margin: 0;
-  color: var(--el-text-color-secondary);
-}
-
-.ai-target {
-  margin: 0;
-  color: var(--el-text-color-primary);
 }
 
 .ai-error {
