@@ -579,6 +579,8 @@ function refresh() {
 function changeAccount(account) {
   accountStore.currentAccountId = account.accountId
   accountStore.currentAccount = account
+  // 切换邮箱时立刻校准未读角标：标题/侧栏的数字不会停留在上一个邮箱的旧值上。
+  emailStore.refreshUnread(0)
 }
 
 // 代收来源没有 allReceive 概念：固定按该 accountId 过滤，避免误显示其它邮箱的邮件。
@@ -592,6 +594,7 @@ function changeForwardSource(item) {
     signature: '',
     kind: 1
   }
+  emailStore.refreshUnread(0)
 }
 
 function openAddForward() {

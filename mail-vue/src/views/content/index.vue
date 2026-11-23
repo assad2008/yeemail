@@ -571,7 +571,16 @@ function tryMarkRead() {
   // 先本地递减：标题/角标立即变化，不必等正文和未读数接口返回。
   emailStore.adjustUnread(current.accountId, -1)
   emailRead([emailId])
-    .catch(e => console.error(e))
+    .catch(e => {
+      console.error(e)
+      // 写入失败：回滚乐观扣减并把邮件恢复为未读，避免标题数字比真实未读数少一封。
+      emailStore.adjustUnread(current.accountId, 1)
+      current.unread = EmailUnreadEnum.UNREAD
+      if (emailStore.detailMap[emailId]) {
+        emailStore.detailMap[emailId].unread = EmailUnreadEnum.UNREAD
+      }
+      emailStore.markListUnread(emailId)
+    })
     .finally(() => {
       readRequesting = false
       // 已读写入完成后再拉角标：以服务端结果校准本地乐观值。
@@ -671,7 +680,12 @@ async function toggleThreadMessage(message) {
     message.unread = EmailUnreadEnum.READ
     emailStore.markListRead(message.emailId)
     emailRead([message.emailId])
-      .catch(e => console.error(e))
+      .catch(e => {
+        console.error(e)
+        // 会话内单封已读写失败：恢复未读，角标随后由服务端校准。
+        message.unread = EmailUnreadEnum.UNREAD
+        emailStore.markListUnread(message.emailId)
+      })
       .finally(() => emailStore.refreshUnread(0))
   }
 }
