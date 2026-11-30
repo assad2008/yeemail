@@ -377,7 +377,18 @@ const email = computed(() => emailStore.contentData.email || {
 
 // 这封邮件是否来自转发代收通道，用于展示来源提示与切换回复身份。
 const forwardSourceStore = useForwardSourceStore()
-const forwardSource = computed(() => forwardSourceStore.sourceOf(email.value.accountId))
+// 管理员在「全部邮件」里查看时来源不在自己的 store 里，退回列表接口带回的来源字段。
+const forwardSource = computed(() => {
+  const owned = forwardSourceStore.sourceOf(email.value.accountId)
+  if (owned) return owned
+  if (!email.value.forwardSourceEmail) return null
+  return {
+    provider: email.value.forwardSourceProvider || 'custom',
+    sourceEmail: email.value.forwardSourceEmail,
+    receiveEmail: '',
+    color: email.value.forwardSourceColor || ''
+  }
+})
 const forwardProviderLabel = computed(() => {
   const meta = providerMeta(forwardSource.value?.provider)
   return meta?.labelKey ? t(meta.labelKey) : (meta?.label || '')

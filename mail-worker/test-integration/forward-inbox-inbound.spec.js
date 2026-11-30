@@ -375,4 +375,24 @@ describe('forwarded inbox receive pipeline', () => {
 
 		expect(link).toBeTruthy();
 	});
+
+	// 删除代收来源但保留历史邮件后：邮件还在（可在「全部收取」查看），
+	// 但这个邮箱已经不在侧栏里，未读不能再计入标题/角标，否则数字永远清不掉。
+	it('excludes unread mail of a deleted forward source from badge counts', async () => {
+		const { default: emailService } = await import('../src/service/email-service.js');
+
+		const before = await emailService.unreadCounts({ env }, userId);
+		const beforeRow = before.accounts.find(row => Number(row.accountId) === Number(qqSource.accountId));
+		expect(beforeRow?.unread).toBeGreaterThan(0);
+
+		await forwardSourceService.remove(c(), { sourceId: qqSource.sourceId, deleteEmails: 0 }, userId);
+
+		const after = await emailService.unreadCounts({ env }, userId);
+		expect(after.accounts.find(row => Number(row.accountId) === Number(qqSource.accountId))).toBeUndefined();
+		expect(after.total).toBe(before.total - beforeRow.unread);
+
+		const kept = await rowsOf(qqSource.accountId);
+		expect(kept.length).toBeGreaterThan(0);
+		expect(kept.some(row => row.unread === 0 && row.isDel === 0)).toBe(true);
+	});
 });

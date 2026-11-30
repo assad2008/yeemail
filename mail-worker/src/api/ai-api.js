@@ -263,7 +263,7 @@ app.post('/ai/translate', async (c) => {
 	});
 });
 
-// 正文内联翻译：把译文直接写回 HTML，前端用同一块正文区域渲染，不再单开卡片。
+// 正文内联翻译：把译文逐文本节点写回 HTML（链接/样式/换行保持不动），前端用同一块正文区域渲染。
 app.post('/ai/translateBody', async (c) => {
 	const body = await c.req.json().catch(() => ({}));
 	const emailId = Number(body.emailId);
@@ -277,11 +277,12 @@ app.post('/ai/translateBody', async (c) => {
 		return c.json(result.ok({ html, targetLang, total: 0, translated: 0, cached: false }));
 	}
 
-	// 一次模型调用能覆盖的块：超出预算的块保持原文，避免整封长邮件翻译超时。
+	// 一次模型调用能覆盖的片段：逐文本节点切分后片段更碎，上限放宽到 80 段，
+	// 超出预算的片段保持原文，避免整封长邮件翻译超时。
 	const texts = [];
 	let used = 0;
 	for (const node of nodes) {
-		if (texts.length >= 40 || used + node.text.length > 4500) {
+		if (texts.length >= 80 || used + node.text.length > 4500) {
 			break;
 		}
 		texts.push(node.text);

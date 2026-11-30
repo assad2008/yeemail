@@ -29,8 +29,8 @@ app.put('/account/setAllReceive', async (c) => {
 });
 
 app.put('/account/setAsTop', async (c) => {
-	await accountService.setAsTop(c, await c.req.json(), userContext.getUserId(c));
-	return c.json(result.ok());
+	const sort = await accountService.setAsTop(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok({ sort }));
 });
 
 app.put('/account/setSignature', async (c) => {

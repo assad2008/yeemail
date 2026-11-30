@@ -2,7 +2,7 @@ import orm from '../entity/orm';
 import email from '../entity/email';
 import { emailListColumns, emailDetailColumns, emailBriefColumns, EMAIL_LIST_TEXT_LEN } from '../lib/email-list-columns';
 import { attConst, accountConst, emailConst, isDel, settingConst, userConst } from '../const/entity-const';
-import { and, desc, eq, gt, inArray, notInArray, lt, count, asc, sql, ne, or, like, lte, gte } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, notInArray, lt, count, asc, sql, ne, or, like, lte, gte, isNotNull } from 'drizzle-orm';
 import { star } from '../entity/star';
 import settingService from './setting-service';
 import r2Service from './r2-service';
@@ -22,6 +22,7 @@ import kvConst from '../const/kv-const';
 import { t } from '../i18n/i18n'
 import domainUtils from '../utils/domain-uitls';
 import account from "../entity/account";
+import forwardSource from '../entity/forward-source';
 import { att } from '../entity/att';
 import telegramService from './telegram-service';
 import webhookService from './webhook-service';
@@ -34,6 +35,14 @@ import labelService from './label-service';
 import permService from './perm-service';
 import { inListChunkSize } from '../lib/d1-limit';
 import aiRepo from './ai/ai-repo';
+
+// 代收/转发来源字段：全部邮件列表按 account_id 关联出来，前端据此显示「从哪个邮箱转发过来」。
+// 来源被删除（is_del = 1 且保留历史邮件）时也要能显示，所以 join 不带 is_del 过滤。
+const FORWARD_SOURCE_LIST_COLUMNS = {
+	forwardSourceEmail: forwardSource.sourceEmail,
+	forwardSourceProvider: forwardSource.provider,
+	forwardSourceColor: forwardSource.color
+};
 
 const emailService = {
 
@@ -891,6 +900,8 @@ const emailService = {
 	},
 
 	// 收件箱未读角标：按账号聚合，只统计未删除、未归档的收信。
+	// 只算侧栏里点得开的收件箱：代收来源被删除（deleteEmails=0 保留历史邮件）后账号还在，
+	// 但它不再出现在任何列表里，未读若继续计数，标题/角标上的数字就永远清不掉。
 	async unreadCounts(c, userId) {
 		const rows = await orm(c).select({
 			accountId: email.accountId,
@@ -898,13 +909,21 @@ const emailService = {
 		})
 			.from(email)
 			.innerJoin(account, eq(account.accountId, email.accountId))
+			.leftJoin(forwardSource, and(
+				eq(forwardSource.accountId, account.accountId),
+				eq(forwardSource.isDel, isDel.NORMAL)
+			))
 			.where(and(
 				eq(email.userId, userId),
 				eq(email.type, emailConst.type.RECEIVE),
 				eq(email.isDel, isDel.NORMAL),
 				eq(email.archived, 0),
 				eq(email.unread, emailConst.unread.UNREAD),
-				eq(account.isDel, isDel.NORMAL)
+				eq(account.isDel, isDel.NORMAL),
+				or(
+					eq(account.kind, accountConst.kind.NORMAL),
+					isNotNull(forwardSource.sourceId)
+				)
 			))
 			.groupBy(email.accountId)
 			.all();
@@ -2025,9 +2044,16 @@ const emailService = {
 
 		const listWhere = and(...filters);
 		const countWhere = and(...countFilters);
-		const query = orm(c).select({ ...columns, userEmail: user.email })
+		// 代收来源：全部邮件列表要能看出这封信是从哪个外部邮箱转发过来的，
+		// account_id 与 forward_source 一对一（idx_forward_source_account 唯一索引），join 不会放大行数。
+		const query = orm(c).select({
+			...columns,
+			userEmail: user.email,
+			...FORWARD_SOURCE_LIST_COLUMNS
+		})
 			.from(email)
-			.leftJoin(user, eq(email.userId, user.userId));
+			.leftJoin(user, eq(email.userId, user.userId))
+			.leftJoin(forwardSource, eq(forwardSource.accountId, email.accountId));
 		if (listWhere) query.where(listWhere);
 
 		// count 不搜用户时无需 join user
@@ -2080,8 +2106,13 @@ const emailService = {
 
 		const { emailId } = params;
 
-		let list = await orm(c).select({ ...emailListColumns, userEmail: user.email }).from(email)
+		let list = await orm(c).select({
+			...emailListColumns,
+			userEmail: user.email,
+			...FORWARD_SOURCE_LIST_COLUMNS
+		}).from(email)
 			.leftJoin(user, eq(email.userId, user.userId))
+			.leftJoin(forwardSource, eq(forwardSource.accountId, email.accountId))
 			.where(
 				and(
 					gt(email.emailId, emailId),

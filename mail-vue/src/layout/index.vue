@@ -27,7 +27,7 @@ import Header from '@/layout/header/index.vue'
 import Main from '@/layout/main/index.vue'
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useUiStore } from "@/store/ui.js";
-import { useEmailStore } from "@/store/email.js";
+import { useEmailStore, UNREAD_PING_KEY } from "@/store/email.js";
 import { useSettingStore } from "@/store/setting.js";
 import { useAiStore } from "@/store/ai.js";
 import { useForwardSourceStore } from "@/store/forward-source.js";
@@ -174,6 +174,13 @@ function onPageVisible() {
   }
 }
 
+// 其它标签页把邮件标为已读/未读：立刻重算本页标题，避免一个标签页已清零、另一个还挂着旧数字。
+function onUnreadPing(event) {
+  if (event.key === UNREAD_PING_KEY) {
+    emailStore.refreshUnread(0)
+  }
+}
+
 const handleGlobalKeydown = (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey) return
   if (event.key.toLowerCase() !== 'c') return
@@ -199,6 +206,7 @@ onMounted(() => {
   window.addEventListener('keydown', handleGlobalKeydown)
   document.addEventListener('visibilitychange', onPageVisible)
   window.addEventListener('focus', onPageVisible)
+  window.addEventListener('storage', onUnreadPing)
 
   // 收件箱实时连接放到布局层：任何页面都能收到新邮件并刷新未读角标。
   inboxWs.start({
@@ -216,6 +224,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalKeydown)
   document.removeEventListener('visibilitychange', onPageVisible)
   window.removeEventListener('focus', onPageVisible)
+  window.removeEventListener('storage', onUnreadPing)
   inboxWs.stop()
   document.title = settingStore.settings.title || document.title
   setFaviconBadge(0)

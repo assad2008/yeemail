@@ -28,7 +28,7 @@
         <div
           class="item account-item"
           :class="[itemBg(item.accountId), { 'is-all-receive': item.allReceive }]"
-          v-for="(item, index) in accounts"
+          v-for="item in accounts"
           :key="item.accountId"
           @click="changeAccount(item)"
         >
@@ -62,8 +62,9 @@
                 <span class="all-receive-tag" v-if="item.allReceive">{{ $t('allReceive') }}</span>
                 <span class="account-unread" v-if="unreadOf(item)">{{ unreadOf(item) > 99 ? '99+' : unreadOf(item) }}</span>
               </div>
-              <div class="account-domain" v-if="splitEmail(item.email).domain">
-                @{{ splitEmail(item.email).domain }}
+              <div class="account-domain" v-if="splitEmail(item.email).domain || totalOf(item) !== null">
+                <span class="meta-text" v-if="splitEmail(item.email).domain">@{{ splitEmail(item.email).domain }}</span>
+                <span class="mail-total" v-if="totalOf(item) !== null">{{ $t('emailTotalShort', { total: totalOf(item) }) }}</span>
               </div>
             </div>
 
@@ -97,7 +98,7 @@
                   <el-dropdown-menu>
                     <el-dropdown-item v-if="hasPerm('email:send')" @click="openSetName(item)">{{ $t('rename') }}</el-dropdown-item>
                     <el-dropdown-item @click="openSignature(item)">{{ $t('setSignature') }}</el-dropdown-item>
-                    <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId" @click="setAsTop(item, index)">{{ $t('pin') }}</el-dropdown-item>
+                    <el-dropdown-item @click="setAsTop(item)">{{ $t('pin') }}</el-dropdown-item>
                     <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId && hasPerm('account:delete')"
                                       divided
                                       @click="remove(item)">{{ $t('delete') }}
@@ -182,7 +183,8 @@
                 <span class="account-unread" v-if="unreadOf(item)">{{ unreadOf(item) > 99 ? '99+' : unreadOf(item) }}</span>
               </div>
               <div class="forward-sub" :title="item.sourceEmail || item.receiveEmail">
-                {{ item.sourceEmail || item.receiveEmail }}
+                <span class="meta-text">{{ item.sourceEmail || item.receiveEmail }}</span>
+                <span class="mail-total" v-if="totalOf(item) !== null">{{ $t('emailTotalShort', { total: totalOf(item) }) }}</span>
               </div>
             </div>
             <div class="forward-opt" @click.stop>
@@ -388,10 +390,11 @@ function splitEmail(email = '') {
   return { local: email.slice(0, idx), domain: email.slice(idx + 1) }
 }
 
-watch(() => accountStore.changeUserAccountName, () => {
-  if (accounts[0]) {
-    accounts[0].name = accountStore.changeUserAccountName
-  }
+watch(() => accountStore.changeUserAccountName, (name) => {
+  // 置顶会把别的邮箱排到最前，这里按 accountId 找主邮箱，不能再用 accounts[0]。
+  const mainId = Number(userStore.user?.account?.accountId)
+  const row = accounts.find(item => Number(item.accountId) === mainId)
+  if (row) row.name = name
 })
 
 watch(() => settingStore.domainList, (list) => {
@@ -494,6 +497,21 @@ function unreadOf(item) {
   return Number(emailStore.unreadByAccount?.[item.accountId] || 0)
 }
 
+// 邮件数量只出现在「当前选中的那个邮箱」上：数字直接复用收件箱列表的 total。
+// 换邮箱、带搜索条件、会话视图、或选中「全部收取」时都取不到同一口径，宁可不出数字。
+function totalOf(item) {
+  const current = Number(accountStore.currentAccountId)
+  if (!current || current !== Number(item.accountId)) return null
+  const info = emailStore.inboxTotal
+  if (!info || Number(info.accountId) !== current) return null
+  // 「全部收取」刚切换过：旧记录属于另一种视图，等新列表回来再显示。
+  if (Number(info.allReceive) !== Number(accountStore.currentAccount?.allReceive)) return null
+  if (info.filtered) return null
+  // 「全部收取」的 total 是所有邮箱之和，挂在单个邮箱上会误导。
+  if (Number(info.allReceive) === 1) return null
+  return Number(info.total || 0)
+}
+
 function openSignature(accountItem) {
   account = accountItem
   signatureText.value = accountItem.signature || ''
@@ -548,6 +566,8 @@ function remove(account) {
       const index = accounts.findIndex(item => item.accountId === account.accountId);
       accounts.splice(index, 1);
       accountStore.accounts = [...accounts]
+      // 邮箱被删掉后它名下的未读不再计入角标，立即重新拉取。
+      emailStore.refreshUnread(0)
       if (accounts.length < queryParams.size) {
         getAccountList()
       }
@@ -657,6 +677,9 @@ function removeForward(item, deleteEmails) {
     try {
       await forwardSourceDelete(item.sourceId, deleteEmails ? 1 : 0)
       forwardSourceStore.removeById(item.sourceId)
+      // 来源被删除后这个邮箱不再出现在侧栏：未读角标必须重新拉一次，
+      // 否则「保留历史邮件」的那些未读会一直挂在标题和侧栏上。
+      emailStore.refreshUnread(0)
       if (Number(accountStore.currentAccountId) === Number(item.accountId)) {
         if (accounts[0]) {
           changeAccount(accounts[0])
@@ -680,17 +703,23 @@ function add() {
   }, 100)
 }
 
-function setAsTop(account, index) {
-  accountSetAsTop(account.accountId).then(() => {
+function setAsTop(item) {
+  accountSetAsTop(item.accountId).then(({ sort } = {}) => {
     ElMessage({
       message: t('setSuccess'),
       type: 'success',
       plain: true,
     })
 
-    const [item] = accounts.splice(index, 1);
-    accounts.splice(1, 0, item);
-  });
+    const index = accounts.findIndex(row => row.accountId === item.accountId)
+    if (index > -1) {
+      const [row] = accounts.splice(index, 1)
+      // 同步服务端下发的 sort，后面的分页游标才能和列表顺序保持一致。
+      if (Number.isFinite(Number(sort))) row.sort = Number(sort)
+      accounts.unshift(row)
+    }
+    accountStore.accounts = [...accounts]
+  }).catch(e => console.error(e))
 }
 
 async function copyAccount(account) {
@@ -734,8 +763,10 @@ function getAccountList() {
     if (list.length < queryParams.size) {
       noLoading.value = true
     }
-    if (accounts.length === 0) {
-      accountStore.currentAccount = list[0]
+    if (accounts.length === 0 && list.length > 0) {
+      // 置顶后 list[0] 不再固定是主邮箱，优先恢复当前选中的邮箱，避免刷新后跳到别的邮箱。
+      const currentId = Number(accountStore.currentAccountId)
+      accountStore.currentAccount = list.find(item => Number(item.accountId) === currentId) || list[0]
     }
 
     accounts.push(...list)
@@ -1030,9 +1061,16 @@ function submit() {
       font-size: 11.5px;
       line-height: 1.3;
       color: var(--secondary-text-color);
-      overflow: hidden;
+      display: flex;
+      align-items: baseline;
+      min-width: 0;
       white-space: nowrap;
-      text-overflow: ellipsis;
+
+      .meta-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
     }
 
     .forward-opt {
@@ -1116,6 +1154,19 @@ function submit() {
     justify-content: center;
     flex-shrink: 0;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* 侧栏邮件数量：只出现在当前选中的邮箱上，和右侧列表「共 N 封」同一个数字 */
+  .mail-total {
+    margin-left: 5px;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+
+    &::before {
+      content: '·';
+      margin-right: 5px;
+      opacity: 0.6;
+    }
   }
 
   .item {
@@ -1213,9 +1264,16 @@ function submit() {
       font-size: 11.5px;
       line-height: 1.3;
       color: var(--secondary-text-color);
-      overflow: hidden;
+      display: flex;
+      align-items: baseline;
+      min-width: 0;
       white-space: nowrap;
-      text-overflow: ellipsis;
+
+      .meta-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
     }
 
     .account-opt {

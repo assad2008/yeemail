@@ -40,7 +40,8 @@ export const AI_STREAM_TIMEOUT_MS = 30000;
 export const AI_JSON_TIMEOUT_MS = 12000;
 
 // 译文缓存版本：正文清洗规则一变就 +1，让按旧规则翻出来的缓存自动失效。
-export const AI_TRANSLATION_CACHE_VERSION = 2;
+// v3：正文翻译从「整块替换 textContent」改为「逐文本节点写回」，旧译文会抹掉链接和换行。
+export const AI_TRANSLATION_CACHE_VERSION = 3;
 
 export default {
 	aiProviderConst,

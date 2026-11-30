@@ -4,6 +4,8 @@ import { sanitizeEmailHtml } from '@/utils/email-html.js'
 import { emailUnreadCount } from '@/request/email.js'
 
 const THREAD_MODE_KEY = 'mail-thread-mode'
+// 多标签页同步用的广播键：一个标签页改了已读状态，其它标签页要跟着重算角标/标题。
+export const UNREAD_PING_KEY = 'mail-unread-ping'
 
 let unreadTimer = null
 // 未读角标请求序号：并发时只认最后一次请求的结果，避免旧响应把新数字盖回去。
@@ -13,6 +15,22 @@ let unreadSeq = 0
 let unreadWriteSeq = 0
 // 未读数请求失败后的重试次数（成功后清零）。失败就停在本地乐观值上，角标会长期对不上。
 let unreadRetryCount = 0
+// 广播节流：批量已读会连续调用 adjustUnread，短时间内只发一次。
+let unreadPingAt = 0
+
+function pingUnreadAcrossTabs() {
+    const now = Date.now()
+    if (now - unreadPingAt < 120) {
+        return
+    }
+    unreadPingAt = now
+    try {
+        // storage 事件只在「其它」标签页触发，接收方只重拉不广播，不会形成回环。
+        localStorage.setItem(UNREAD_PING_KEY, `${now}:${Math.random().toString(36).slice(2, 8)}`)
+    } catch (e) {
+        // 隐私模式/禁用存储时写不进去，只影响跨标签页同步。
+    }
+}
 
 export const useEmailStore = defineStore('email', {
     state: () => ({
@@ -34,6 +52,10 @@ export const useEmailStore = defineStore('email', {
         detailMap: {},
         unreadTotal: 0,
         unreadByAccount: {},
+        // 侧栏邮件数量：只缓存收件箱列表真实返回的那个 total。
+        // accountId/allReceive 一起存，切换邮箱时旧响应不会算到新邮箱头上；
+        // filtered 表示数字来自搜索条件或会话视图，此时它不等于邮箱里的邮件封数。
+        inboxTotal: { accountId: 0, allReceive: 0, total: 0, filtered: true },
         threadMode: localStorage.getItem(THREAD_MODE_KEY) === '1',
         // 高级搜索条件；archived 由列表页决定（收件箱 0 / 归档 1 / 全部邮件不传）
         searchParams: {
@@ -74,6 +96,15 @@ export const useEmailStore = defineStore('email', {
         setThreadMode(value) {
             this.threadMode = Boolean(value)
             localStorage.setItem(THREAD_MODE_KEY, this.threadMode ? '1' : '0')
+        },
+        // 侧栏邮件数量：只接受列表接口返回的真实 total，筛选态下标记为不可用。
+        setInboxTotal({ accountId, allReceive, total, filtered = false } = {}) {
+            this.inboxTotal = {
+                accountId: Number(accountId) || 0,
+                allReceive: Number(allReceive) || 0,
+                total: Number(total) || 0,
+                filtered: Boolean(filtered)
+            }
         },
         // 未读角标：延迟合并，避免一次批量操作触发多次请求。
         refreshUnread(delay = 300) {
@@ -125,6 +156,8 @@ export const useEmailStore = defineStore('email', {
             // 记一次本地写入：此刻之前发出的计数请求都不能再作用到这个状态上。
             unreadWriteSeq += 1
             this.unreadTotal = Math.max(0, Number(this.unreadTotal || 0) + step)
+            // 其它标签页可能在同一个账号下还挂着旧数字。
+            pingUnreadAcrossTabs()
             const key = Number(accountId)
             if (!key) {
                 return

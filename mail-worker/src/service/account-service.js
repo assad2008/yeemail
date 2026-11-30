@@ -311,12 +311,38 @@ const accountService = {
 	},
 
 	async setAsTop(c, params, userId) {
-		const { accountId } = params;
-		const userRow = await userService.selectById(c, userId);
-		const mainAccountRow = await accountService.selectByEmailIncludeDel(c, userRow.email);
-		let mainSort = mainAccountRow.sort === 0 ? 2 : mainAccountRow.sort + 1;
-		await orm(c).update(account).set({ sort: mainSort }).where(eq(account.accountId, mainAccountRow.accountId)).run();
-		await orm(c).update(account).set({ sort: mainSort - 1 }).where(and(eq(account.accountId, accountId),eq(account.userId,userId))).run();
+		const accountId = Number(params.accountId);
+
+		if (!Number.isInteger(accountId) || accountId <= 0) {
+			throw new BizError(t('noUserAccount'));
+		}
+
+		const accountRow = await this.selectById(c, accountId);
+
+		// 只允许置顶当前用户自己的普通邮箱：别人名下或代收通道的记录不参与排序。
+		if (!accountRow
+			|| Number(accountRow.userId) !== Number(userId)
+			|| Number(accountRow.kind) !== accountConst.kind.NORMAL) {
+			throw new BizError(t('noUserAccount'));
+		}
+
+		// 取当前最大的 sort 再加一，最新置顶的邮箱排到最前面。
+		// 旧实现把主邮箱的 sort 抬高 1，置顶邮箱只能排到第二位：列表里只有两个邮箱时完全看不出变化。
+		const topRow = await orm(c).select({ sort: account.sort }).from(account).where(
+			and(
+				eq(account.userId, userId),
+				eq(account.isDel, isDel.NORMAL),
+				eq(account.kind, accountConst.kind.NORMAL)
+			)
+		).orderBy(desc(account.sort), desc(account.accountId)).limit(1).get();
+
+		const sort = Number(topRow?.sort || 0) + 1;
+
+		await orm(c).update(account).set({ sort }).where(
+			and(eq(account.accountId, accountId), eq(account.userId, userId))
+		).run();
+
+		return sort;
 	},
 
 	// 按账号签名：留空表示跟随用户全局签名。

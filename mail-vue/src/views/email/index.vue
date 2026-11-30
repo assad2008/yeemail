@@ -285,6 +285,8 @@ async function pullLatest() {
 
       }
 
+      // 插入新邮件后组件里的 total 已是最新值，与列表头部「共 N 封」同源。
+      emailStore.setInboxTotal({ accountId, allReceive, total: scroll.value.total, filtered: false })
     }
   } catch (e) {
     if (e.code === 401 || e.code === 403) {
@@ -303,9 +305,27 @@ function cancelStar(email) {
   emailStore.starScroll?.deleteEmail([email.emailId])
 }
 
+// 侧栏只认「整个邮箱」的封数：一旦带了搜索条件或切到会话视图，列表 total 已经不是
+// 邮件封数（会话视图是会话数），这时不能把它当成邮箱总量写出去。
+function isTotalFiltered() {
+  const params = emailStore.searchParams
+  return Boolean(
+    emailStore.threadMode
+    || params.text
+    || params.startDate
+    || params.endDate
+    || params.unreadOnly
+    || params.starredOnly
+    || params.hasAtt
+    || params.domain
+    || params.labelId
+  )
+}
+
 function getEmailList(emailId, size) {
   const accountId =  accountStore.currentAccountId;
   const allReceive = accountStore.currentAccount.allReceive;
+  const filtered = isTotalFiltered();
   return emailStore.fetchList(full =>
     emailList(accountId, allReceive, emailId, 0, size, 0, full, {
       ...emailStore.searchParams,
@@ -315,6 +335,11 @@ function getEmailList(emailId, size) {
   ).then(data => {
     data.latestEmail.reqAccountId = accountId;
     data.latestEmail.allReceive = allReceive;
+    // 响应回来时已经切到别的邮箱：这个 total 不属于当前选中项，直接丢掉。
+    if (Number(accountId) === Number(accountStore.currentAccountId)
+        && Number(allReceive) === Number(accountStore.currentAccount?.allReceive)) {
+      emailStore.setInboxTotal({ accountId, allReceive, total: data.total, filtered })
+    }
     return data;
   })
 }

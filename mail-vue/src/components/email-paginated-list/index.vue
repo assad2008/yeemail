@@ -300,6 +300,23 @@
               </div>
 
               <div v-if="showUserInfo" class="content-meta">
+                <el-tooltip
+                  v-if="item.forwardOrigin"
+                  placement="top"
+                  :show-after="300"
+                  :content="item.forwardOrigin.title"
+                >
+                  <span
+                    class="forward-origin"
+                    :style="{ '--origin-color': item.forwardOrigin.color }"
+                    @click.stop="copyCode(item.forwardOrigin.address)"
+                  >
+                    <Icon :icon="item.forwardOrigin.icon" width="13" height="13" />
+                    <span class="forward-origin-label">{{ t('forwardedFromLabel') }}</span>
+                    <span class="forward-origin-address" v-html="item.forwardOriginHtml"></span>
+                    <Icon class="forward-origin-copy" icon="solar:copy-outline" width="11" height="11" />
+                  </span>
+                </el-tooltip>
                 <span v-if="item.userEmail" class="meta-item" :title="item.userEmail">
                   <Icon icon="mynaui:user" width="13" height="13" />
                   <span v-html="item.userEmailHtml"></span>
@@ -591,6 +608,7 @@ import { useLabelStore } from "@/store/label.js";
 import { useAiStore } from "@/store/ai.js";
 import { hasPerm } from "@/perm/perm.js";
 import { EmailUnreadEnum } from "@/enums/email-enum.js";
+import { providerMeta } from "@/enums/forward-source-enum.js";
 import { fromNow } from "@/utils/day.js";
 import { sleep } from "@/utils/time-utils.js";
 
@@ -798,11 +816,28 @@ function getStatusMeta(status) {
   return map[status] || null;
 }
 
+// 代收/转发邮件：把「从哪个外部邮箱转发过来」整理成 chip 数据。
+// 关联字段由后端 allList / allEmailLatest 的 forward_source join 提供，管理员不用再点开邮件才知道来源。
+function forwardOriginOf(email) {
+  const address = String(email?.forwardSourceEmail || '').trim();
+  if (!address) return null;
+  const meta = providerMeta(email.forwardSourceProvider);
+  const providerLabel = meta?.labelKey ? t(meta.labelKey) : (meta?.label || '');
+  return {
+    address,
+    providerLabel,
+    color: email.forwardSourceColor || meta?.color || 'var(--el-color-primary)',
+    icon: meta?.icon || 'mdi:email-sync-outline',
+    title: t('forwardedFrom', { provider: providerLabel, email: address })
+  };
+}
+
 function decorateEmail(email) {
   email.formatCreateTime = fromNow(email.createTime);
   email.statusMeta = getStatusMeta(email.status);
   email.accountEmail = email.type === 0 ? email.toEmail : email.sendEmail;
   email.hasSubject = Boolean(String(email.subject || '').trim());
+  email.forwardOrigin = forwardOriginOf(email);
   applyHighlight(email);
   return email;
 }
@@ -813,6 +848,7 @@ function applyHighlight(email) {
   email.listHtml = renderHighlight(email.listText || email.text);
   email.userEmailHtml = renderHighlight(email.userEmail);
   email.accountEmailHtml = renderHighlight(email.accountEmail);
+  email.forwardOriginHtml = renderHighlight(email.forwardSourceEmail);
 }
 
 function resetSelection() {
@@ -1988,6 +2024,66 @@ defineExpose({
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+}
+
+/* 转发来源：全部邮件列表里唯一带颜色的元信息，管理员一眼能看出这封信是从哪个外部邮箱转来的 */
+.forward-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 340px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--origin-color, var(--el-color-primary)) 82%, #000 18%);
+  background: color-mix(in srgb, var(--origin-color, var(--el-color-primary)) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--origin-color, var(--el-color-primary)) 38%, transparent);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+
+  > svg {
+    flex-shrink: 0;
+  }
+
+  .forward-origin-label {
+    flex-shrink: 0;
+    font-weight: 500;
+    opacity: 0.9;
+  }
+
+  .forward-origin-address {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .forward-origin-copy {
+    flex-shrink: 0;
+    opacity: 0;
+    transition: opacity 0.14s ease;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background: color-mix(in srgb, var(--origin-color, var(--el-color-primary)) 20%, transparent);
+      border-color: color-mix(in srgb, var(--origin-color, var(--el-color-primary)) 55%, transparent);
+
+      .forward-origin-copy {
+        opacity: 0.8;
+      }
+    }
+  }
+}
+
+/* 深色主题下 provider 颜色偏暗，提亮文字保证对比度 */
+html.dark .forward-origin {
+  color: color-mix(in srgb, var(--origin-color, var(--el-color-primary)) 70%, #fff 30%);
 }
 
 .deleted-tag {
