@@ -1,9 +1,11 @@
 import emailUtils from './email-utils';
-const CODE_LABEL = '(?:验证码|验证代码|校验码|动态码|动态密码|安全码|安全代码|确认码|一次性(?:验证码|代码|密码)|(?<![a-z0-9])(?:verification code|security code|passcode|one[- ]?time (?:code|password|passcode)|log[- ]?in code|sign[- ]?in code|auth(?:entication)? code|access code|otp)(?![a-z0-9]))';
+const CODE_LABEL = '(?:验证码|验证代码|校验码|动态码|动态密码|安全码|安全代码|确认码|一次性(?:验证码|代码|密码)|(?<![a-z0-9])(?:verification code|security code|passcode|one[- ]?time (?:code|password|passcode)|log[- ]?in code|sign[- ]?in code|auth(?:entication)? code|access code|confirmation code|following code|otp)(?![a-z0-9]))';
 const CODE = '([a-z0-9]{4,8})';
 const CODE_START = '(?<![a-z0-9_-])';
 const CODE_END = '(?![a-z0-9_-])';
 const CODE_AFTER = new RegExp(`${CODE_LABEL}[ \\t]*(?:(?:is\\b|为|是)[ \\t]*)?:?\\s*["'“‘(\\[【]?\\s*${CODE}${CODE_END}(?![ \\t]*年)`, 'gi');
+// 有些模板会在标签后插入一整句说明，再用冒号引出验证码。
+const CODE_SENTENCE = new RegExp(`${CODE_LABEL}[^\\n:]{0,180}:\\s*["'“‘(\\[【]?\\s*${CODE}${CODE_END}(?![ \\t]*年)`, 'gi');
 const CODE_BEFORE = new RegExp(`${CODE_START}${CODE}${CODE_END}[ \\t]*(?:is (?:your |the )?|[为是][ \\t]*(?:您的?|你的?)?[ \\t]*)${CODE_LABEL}`, 'gi');
 const QUOTE_START = /^(?:>|-{2,}\s*(?:Original Message|Forwarded message|原始邮件|转发的?邮件)\s*-{2,}$|Begin forwarded message:|On .{4,180} wrote:|在\s*\d{4}.{0,120}写道:)/im;
 const RULE_SENDER = /^(?:[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -50,6 +52,31 @@ function authProperty(result, name) {
 	return (property?.[1] || property?.[2] || '').replace(/^<([^<>]+)>$/, '$1').toLowerCase();
 }
 
+function headerValues(headers, name) {
+	const target = name.toLowerCase();
+	const values = [];
+	for (const header of headers || []) {
+		if (String(header?.key || '').toLowerCase() === target) values.push(String(header?.value ?? ''));
+	}
+	return values;
+}
+
+function headerAddresses(value) {
+	return (String(value || '').match(/[^\s<>",;:]+@[^\s<>",;:]+/g) || []).map(address => address.toLowerCase());
+}
+
+// Sina 等转发会删掉原始 To/Cc，改用 Resent-From/Resent-To 记录转发双方。
+function isResentForward(headers, sourceEmail, receiveEmail) {
+	const from = headerValues(headers, 'resent-from').flatMap(headerAddresses);
+	const to = headerValues(headers, 'resent-to').flatMap(headerAddresses);
+	return from.includes(sourceEmail) && to.includes(String(receiveEmail || '').trim().toLowerCase());
+}
+
+function spfPassFor(results, domain) {
+	return Boolean(domain) && results.some(value => /^spf\s*=\s*pass(?:\s|$)/.test(value)
+		&& emailUtils.getDomain(authProperty(value, 'smtp.mailfrom')) === domain);
+}
+
 export function matchesOtpMailbox(deliveredTo, email, isForwardSource) {
 	const recipient = String(deliveredTo || '').toLowerCase();
 	const address = email.toLowerCase();
@@ -81,6 +108,11 @@ export function isTrustedOtpDelivery(message, mail, account, forwardSource, send
 			&& results.some(value => /^spf\s*=\s*pass(?:\s|$)/.test(value)
 				&& [envelope, envelopeDomain].includes(authProperty(value, 'smtp.mailfrom')));
 	}
+	if (isResentForward(mail.headers, original, forwardSource.receiveEmail)
+		&& spfPassFor(results, emailUtils.getDomain(original))) {
+		return true;
+	}
+
 	return [...(mail.to || []), ...(mail.cc || [])].some(item => String(item.address || '').toLowerCase() === original);
 }
 
@@ -105,6 +137,7 @@ export function readOtpMail({ subject = '', text = '', html = '', content = '' }
 	if (!codes.size) {
 		for (const field of Object.values(fields)) {
 			collectCodes(codes, field, CODE_AFTER);
+			collectCodes(codes, field, CODE_SENTENCE);
 			collectCodes(codes, field, CODE_BEFORE);
 		}
 	}

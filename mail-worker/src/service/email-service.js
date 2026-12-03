@@ -671,6 +671,7 @@ const emailService = {
 
 	allEmailListFilters({ emailId, name, subject, accountEmail, userEmail, type, timeSort, withCursor = true, text, searchType, startDate, endDate }) {
 		const conditions = [
+			eq(email.isDel, isDel.NORMAL),
 			ne(email.status, emailConst.status.SAVING)
 		];
 
@@ -680,10 +681,6 @@ const emailService = {
 
 		if (type === 'receive') {
 			conditions.push(eq(email.type, emailConst.type.RECEIVE));
-		}
-
-		if (type === 'delete') {
-			conditions.push(eq(email.isDel, isDel.DELETE));
 		}
 
 		if (type === 'noone') {
@@ -2080,7 +2077,7 @@ const emailService = {
 			accountId: email.accountId,
 			userId: email.userId,
 		}).from(email)
-			.where(eq(email.type, emailConst.type.RECEIVE))
+			.where(and(...this.allEmailListFilters({ type: 'receive' })))
 			.orderBy(desc(email.emailId)).limit(1).get();
 
 		let [list, totalRow, latestEmail] = await Promise.all([listQuery, totalQuery, latestEmailQuery]);
@@ -2113,12 +2110,7 @@ const emailService = {
 		}).from(email)
 			.leftJoin(user, eq(email.userId, user.userId))
 			.leftJoin(forwardSource, eq(forwardSource.accountId, email.accountId))
-			.where(
-				and(
-					gt(email.emailId, emailId),
-					eq(email.type, emailConst.type.RECEIVE),
-					ne(email.status, emailConst.status.SAVING)
-				))
+			.where(and(...this.allEmailListFilters({ type: 'receive' }), gt(email.emailId, emailId)))
 			.orderBy(desc(email.emailId))
 			.limit(50);
 

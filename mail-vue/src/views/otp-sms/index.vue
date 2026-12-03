@@ -2,20 +2,20 @@
   <div class="sms-page">
     <div class="sms-content">
       <h1>{{ $t('otpSmsTitle') }}</h1>
-      <section class="sms-panel" aria-labelledby="sms-settings-title">
-        <h2 id="sms-settings-title">{{ $t('otpSmsSettings') }}</h2>
-        <OtpSmsSettings @test-queued="loadHistory(1)" />
-      </section>
-
       <section class="sms-panel" aria-labelledby="sms-history-title">
         <header class="history-header">
           <div>
             <h2 id="sms-history-title">{{ $t('otpSmsHistory') }}</h2>
             <p>{{ $t('otpSmsHistoryWindow') }}</p>
           </div>
-          <el-button :loading="loading" @click="loadHistory(history.page)">
-            {{ $t('refresh') }}
-          </el-button>
+          <div class="history-actions">
+            <el-button type="primary" plain @click="settingsOpen = true">
+              {{ $t('otpSmsOpenSettings') }}
+            </el-button>
+            <el-button :loading="loading" @click="loadHistory(history.page)">
+              {{ $t('refresh') }}
+            </el-button>
+          </div>
         </header>
 
         <div v-loading="loading" class="history-content">
@@ -82,6 +82,14 @@
         />
       </section>
     </div>
+    <el-dialog
+      v-model="settingsOpen" :title="$t('otpSmsSettings')"
+      width="min(880px, calc(100vw - 28px))" align-center append-to-body
+    >
+      <div class="settings-content">
+        <OtpSmsSettings @test-queued="loadHistory(1)" />
+      </div>
+    </el-dialog>
     <el-dialog v-model="contentOpen" :title="$t('otpSmsContent')" width="min(480px, calc(100vw - 28px))" append-to-body @close="clearContent">
       <div v-loading="contentLoading" class="sms-preview">
         <p v-if="smsText" class="sms-text">{{ smsText }}</p>
@@ -100,9 +108,10 @@ import { otpSmsHistory, otpSmsHistoryContent } from '@/request/setting.js'
 
 const { t, te, locale } = useI18n()
 const columns = ['otpSmsTime', 'otpSmsSource', 'otpSmsService', 'otpSmsPhone', 'otpSmsResult', 'otpSmsContent', 'otpSmsDetails']
-const history = ref({ records: [], page: 1, total: 0, pageSize: 20 })
+const history = ref({ records: [], page: 1, total: 0, pageSize: 10 })
 const loading = ref(false)
 const loaded = ref(false)
+const settingsOpen = ref(false)
 const contentOpen = ref(false)
 const contentLoading = ref(false)
 const contentError = ref(false)
@@ -214,6 +223,7 @@ h2 { font-size: 17px; margin-bottom: 12px; }
 }
 .history-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -222,6 +232,8 @@ h2 { font-size: 17px; margin-bottom: 12px; }
 .history-header h2 { margin-bottom: 4px; }
 .history-header p, .secondary, .result-note, .mobile-label { color: var(--el-text-color-secondary); }
 .history-header p { font-size: 13px; }
+.history-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+.history-actions .el-button + .el-button { margin-left: 0; }
 .history-content { min-height: 80px; }
 .history-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
 .history-table th, .history-table td { padding: 11px 8px; vertical-align: top; overflow-wrap: anywhere; }
@@ -230,10 +242,23 @@ h2 { font-size: 17px; margin-bottom: 12px; }
 .secondary { display: block; margin-top: 4px; }
 .result-cell { width: 220px; }
 .result-line { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.settings-content { max-height: min(760px, calc(100dvh - 112px)); overflow-y: auto; padding: 2px; }
 .sms-preview { min-height: 48px; }
 .sms-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .mobile-label { display: none; }
 .history-pages { margin-top: 14px; justify-content: flex-end; }
+
+@media (min-width: 1600px) {
+  .sms-content { max-width: 1520px; }
+}
+
+@media (min-width: 2400px) {
+  .sms-content { max-width: 1840px; }
+}
+
+@media (min-width: 3200px) {
+  .sms-content { max-width: 2080px; }
+}
 
 @media (max-width: 780px) {
   .sms-page { padding-top: 16px; }

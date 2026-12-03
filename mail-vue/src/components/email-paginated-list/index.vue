@@ -304,7 +304,7 @@
                   v-if="item.forwardOrigin"
                   placement="top"
                   :show-after="300"
-                  :content="item.forwardOrigin.title"
+                  :content="`${item.forwardOrigin.title} · ${t('copyAddress')}`"
                 >
                   <span
                     class="forward-origin"
@@ -314,7 +314,6 @@
                     <Icon :icon="item.forwardOrigin.icon" width="13" height="13" />
                     <span class="forward-origin-label">{{ t('forwardedFromLabel') }}</span>
                     <span class="forward-origin-address" v-html="item.forwardOriginHtml"></span>
-                    <Icon class="forward-origin-copy" icon="solar:copy-outline" width="11" height="11" />
                   </span>
                 </el-tooltip>
                 <span v-if="item.userEmail" class="meta-item" :title="item.userEmail">
@@ -2063,20 +2062,10 @@ defineExpose({
     font-variant-numeric: tabular-nums;
   }
 
-  .forward-origin-copy {
-    flex-shrink: 0;
-    opacity: 0;
-    transition: opacity 0.14s ease;
-  }
-
   @media (hover: hover) {
     &:hover {
       background: color-mix(in srgb, var(--origin-color, var(--el-color-primary)) 20%, transparent);
       border-color: color-mix(in srgb, var(--origin-color, var(--el-color-primary)) 55%, transparent);
-
-      .forward-origin-copy {
-        opacity: 0.8;
-      }
     }
   }
 }

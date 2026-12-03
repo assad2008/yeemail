@@ -95,6 +95,25 @@ function mockPost(status, data, capture = () => {}) {
 const jobs = () => c.env.db.prepare('SELECT * FROM otp_sms_job').all().then(result => result.results);
 
 describe('configurable inbox SMS forwarding', () => {
+	it('paginates sending history from newest to oldest with ten records per page', async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const insert = c.env.db.prepare(`INSERT INTO otp_sms_job
+			(job_key, source_id, email_id, revision, masked_phone, created_at, expires_at, next_at)
+			VALUES (?, 0, ?, '', '', ?, 0, 0)`);
+		await c.env.db.batch(Array.from({ length: 11 }, (_, index) =>
+			insert.bind(`history-${index}`, index, now - 11 + index)
+		));
+
+		const firstPage = await otpSmsService.history(c.env);
+		expect(firstPage).toMatchObject({ page: 1, pageSize: 10, total: 11 });
+		expect(firstPage.records.map(record => record.email_id)).toEqual([10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+
+		const secondPage = await otpSmsService.history(c.env, 2);
+		expect(secondPage).toMatchObject({ page: 2, pageSize: 10, total: 11 });
+		expect(secondPage.records.map(record => record.email_id)).toEqual([0]);
+		expect(await otpSmsService.history(c.env, 3)).toEqual(secondPage);
+	});
+
 	it('submits a new code, deduplicates redelivery and tracks carrier submission', async () => {
 		mockPost(202, { id: jobId, status: 'queued' }, request => {
 			expect(JSON.parse(request.body)).toEqual({ to: '+8613800138000', text: '【YeeMail】issuer.example 验证码 482913' });

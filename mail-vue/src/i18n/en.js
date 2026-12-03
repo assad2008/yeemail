@@ -799,6 +799,7 @@ const en = {
     otpSmsAccessMissing: "Configure both the Cloudflare Access Client ID and Client Secret on the Worker",
     otpSmsManage: "Open verification SMS forwarding",
     otpSmsSettings: "Forwarding settings",
+    otpSmsOpenSettings: "Configure forwarding",
     otpSmsHistoryWindow: "Shows sending history for the last 7 days. Delivery status depends on carrier reports.",
     otpSmsHistoryLoadError: "Could not load history. Refresh to try again.",
     otpSmsTime: "Created",

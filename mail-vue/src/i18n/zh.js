@@ -799,6 +799,7 @@ const zh = {
     otpSmsAccessMissing: "请在 Worker 中配置 Cloudflare Access 的 Client ID 和 Client Secret",
     otpSmsManage: "打开验证码短信转发",
     otpSmsSettings: "转发设置",
+    otpSmsOpenSettings: "设置转发",
     otpSmsHistoryWindow: "显示最近 7 天的发送记录。送达状态取决于运营商回执。",
     otpSmsHistoryLoadError: "发送记录加载失败，请刷新重试",
     otpSmsTime: "创建时间",

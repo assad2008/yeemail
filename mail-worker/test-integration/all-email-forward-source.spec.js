@@ -2,6 +2,7 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import { env } from 'cloudflare:test';
 import { eq } from 'drizzle-orm';
 import { dbInit } from '../src/init/init.js';
+import { isDel } from '../src/const/entity-const.js';
 import orm from '../src/entity/orm.js';
 import account from '../src/entity/account.js';
 import user from '../src/entity/user.js';
@@ -141,5 +142,33 @@ describe('all email list forward source', () => {
 		await db().update(forwardSource).set({ isDel: 0 }).where(
 			eq(forwardSource.sourceId, source.sourceId)
 		).run();
+	});
+
+	it('excludes deleted mail from the list, count, and live updates while keeping it in Trash', async () => {
+		const subject = 'all-mail deletion regression';
+		const message = {
+			userId,
+			accountId: normalAccountId,
+			subject,
+			name: 'Sender',
+			sendEmail: 'sender@example.net',
+			recipient: '[]',
+			toEmail: 'all-list-source@example.com',
+		};
+		const [active, deleted] = await db().insert(emailEntity).values([
+			{ ...message, isDel: isDel.NORMAL },
+			{ ...message, isDel: isDel.DELETE },
+		]).returning({ emailId: emailEntity.emailId }).all();
+
+		const page = await emailService.allList(c(), { page: 1, size: 1, type: 'all', text: subject, searchType: 'subject', full: 0 });
+		expect(page.list.map(item => item.emailId)).toEqual([active.emailId]);
+		expect(page.total).toBe(1);
+		expect(page.latestEmail.emailId).toBe(active.emailId);
+
+		const latest = await emailService.allEmailLatest(c(), { emailId: active.emailId - 1 });
+		expect(latest.map(item => item.emailId)).toEqual([active.emailId]);
+
+		const trash = await emailService.deletedList(c(), { page: 1, full: 0 }, userId);
+		expect(pick(trash.list, deleted.emailId)).toBeTruthy();
 	});
 });

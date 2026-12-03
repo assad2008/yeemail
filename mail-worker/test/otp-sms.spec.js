@@ -17,6 +17,14 @@ describe('OTP SMS eligibility', () => {
 			.toEqual({ code: '796131', ttl: 300 });
 	});
 
+	it('reads codes after an explanatory sentence, including confirmation code labels', () => {
+		expect(readOtpMail({
+			subject: 'Your confirmation code',
+			content: '<p>To verify your account is safe, please use the following code to enable your new device — it will expire in 30 minutes: </p><table><tr><td data-ncid="code"> 3f5e25 </td></tr></table>'
+		})).toEqual({ code: '3f5e25', ttl: 300 });
+		expect(readOtpMail({ text: 'Your confirmation code is 123456.' })).toEqual({ code: '123456', ttl: 300 });
+	});
+
 	it('excludes quotes, approval emails and ambiguous codes', () => {
 		expect(readOtpMail({ content: '<p>Checking in.</p><blockquote>Your verification code is 123456.</blockquote>', text: 'Your verification code is 123456.' })).toBeNull();
 		expect(readOtpMail({ subject: 'Gmail Forwarding Confirmation', text: 'Verification code: 123456.' })).toBeNull();
@@ -67,6 +75,22 @@ describe('OTP SMS eligibility', () => {
 		const forwardSource = { sourceEmail: 'support@outlook.com', receiveEmail: to };
 		expect(isTrustedOtpDelivery({ to }, { headers, to: [{ address: 'support@outlook.com' }] }, { email: to }, forwardSource, 'issuer.example')).toBe(true);
 		expect(isTrustedOtpDelivery({ to }, { headers, to: [{ address: 'unrelated@outlook.com' }] }, { email: to }, forwardSource, 'issuer.example')).toBe(false);
+	});
+
+	it('trusts Resent-From forwards when SPF passes for the source domain', () => {
+		const to = 'in-custom-p6g9jgtg@wangjiang.me';
+		const source = { sourceEmail: 'assad2008@sina.com', receiveEmail: to };
+		const authentication = 'mx.cloudflare.net; dkim=pass header.d=sina.com header.s=201208; dkim=pass header.d=namecheap.com header.s=s1; dmarc=pass header.from=namecheap.com policy.dmarc=reject; spf=none smtp.helo=mail3-167.sinamail.sina.com.cn; spf=pass smtp.mailfrom="assad2008+==aw4ty3vzdg9tlxa2zzlqz3rnqhdhbmdqawfuzy5tzq====@sina.com"';
+		const headers = [
+			{ key: 'authentication-results', value: authentication },
+			{ key: 'resent-from', value: 'assad2008@sina.com' },
+			{ key: 'resent-to', value: to }
+		];
+		expect(isTrustedOtpDelivery({ to }, { headers }, { email: to }, source, 'namecheap.com')).toBe(true);
+		expect(isTrustedOtpDelivery({ to }, { headers }, { email: to }, { ...source, sourceEmail: 'other@sina.com' }, 'namecheap.com')).toBe(false);
+		const failed = [{ ...headers[0], value: authentication.replace('spf=pass', 'spf=fail') }, headers[1], headers[2]];
+		expect(isTrustedOtpDelivery({ to }, { headers: failed }, { email: to }, source, 'namecheap.com')).toBe(false);
+		expect(isTrustedOtpDelivery({ to }, { headers }, { email: to }, source, 'other.example')).toBe(false);
 	});
 
 	it('constructs the documented endpoint only for a configured HTTPS gateway', () => {
