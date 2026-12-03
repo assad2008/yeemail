@@ -24,6 +24,13 @@
         {{ $t('otpSmsSenders') }}
         <el-input v-model="form.senders" type="textarea" :rows="2" :placeholder="$t('otpSmsSendersHint')" />
       </label>
+      <label>
+        {{ $t('otpDetection.mode') }}
+        <el-select v-model="form.mode" :aria-label="$t('otpDetection.mode')">
+          <el-option v-for="mode in ['rules', 'trial', 'assist']" :key="mode" :value="mode" :label="$t('otpDetection.' + mode)" />
+        </el-select>
+      </label>
+      <small v-if="form.mode !== 'rules'">{{ $t(settings.aiReady ? 'otpDetection.budgetHint' : 'otpDetection.unconfigured') }}</small>
       <fieldset class="otp-rules">
         <legend>{{ $t('otpSmsRules') }}</legend>
         <p>{{ $t('otpSmsRulesHint', { placeholder: '{code}' }) }}</p>
@@ -55,6 +62,7 @@
           {{ $t('otpSmsTest') }}
         </el-button>
       </div>
+      <OtpDiagnostics :key="settingsVersion" :ai-ready="settings.aiReady" @template="appendTemplate" />
     </template>
     <el-button v-else-if="!loading" link size="small" type="primary" @click="refresh()">{{ $t('refresh') }}</el-button>
   </section>
@@ -65,11 +73,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { otpSmsSettings, saveOtpSmsSettings, sendOtpSmsTest } from '@/request/setting.js'
+import OtpDiagnostics from './otp-diagnostics.vue'
 
 const { t } = useI18n()
 const emit = defineEmits(['test-queued'])
 const settings = ref(null)
-const form = reactive({ enabled: false, phone: '', senders: '', accountIds: [], rules: [] })
+const form = reactive({ enabled: false, phone: '', senders: '', accountIds: [], rules: [], mode: 'rules' })
+const settingsVersion = ref(0)
 const loading = ref(false)
 const saving = ref(false)
 const testing = ref(false)
@@ -91,6 +101,8 @@ const mailboxOptions = computed(() => {
 
 function apply(data) {
   settings.value = data
+  settingsVersion.value++
+  form.mode = data.mode || 'rules'
   form.enabled = data.enabled
   form.phone = data.phone
   form.senders = data.senders.replaceAll(',', '\n')
@@ -100,6 +112,13 @@ function apply(data) {
 
 function addRule() {
   form.rules.push({ id: ++nextRuleId, sender: '', field: 'body', template: '' })
+}
+
+function appendTemplate(rule) {
+  if (form.rules.length >= 20) return ElMessage.warning(t('otpDetection.ruleLimit'))
+  if (form.rules.some(item => item.sender === rule.sender && item.field === rule.field && item.template === rule.template)) return
+  form.rules.push({ ...rule, id: ++nextRuleId })
+  ElMessage.success(t('otpDetection.ruleAdded'))
 }
 
 function removeRule(id) {

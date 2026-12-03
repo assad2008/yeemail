@@ -1,11 +1,6 @@
 import { aiCategoryList, aiPriorityList, aiRiskList } from '../../const/ai-const';
 
-const CODE_INTENT = /(验证码|校验码|动态码|安全码|确认码|verification code|security code|passcode|one[-\s]?time (?:code|password)|login code|auth(?:entication)? code|\botp\b)/i;
-
-const CODE_PATTERNS = [
-	/(?:验证码|校验码|动态码|安全码|确认码|verification code|security code|passcode|one[-\s]?time code|login code|auth(?:entication)? code|otp)[\s\S]{0,12}?([A-Za-z0-9]{4,8})(?![A-Za-z0-9])/i,
-	/([A-Za-z0-9]{4,8})(?![A-Za-z0-9])[\s\S]{0,24}?(?:验证码|verification code|security code|passcode|login code)/i
-];
+import { detectOtp, verifiedOtp } from '../../utils/otp-sms';
 
 const URL_LIKE = /https?:\/\/[^\s<>"'）)】\]]+/gi;
 const HREF_LIKE = /href\s*=\s*["']([^"']+)["']/gi;
@@ -133,22 +128,7 @@ export function normalizeOtp(code) {
 
 // 确定性正则提取：命中即用，不再等模型；失败交给后续 AI 兜底。
 export function extractCodeRegex(subject = '', body = '') {
-	const source = `${subject}\n${body || ''}`.slice(0, 8000);
-	if (!CODE_INTENT.test(source)) {
-		return '';
-	}
-	for (const pattern of CODE_PATTERNS) {
-		const match = source.match(pattern);
-		if (!match) {
-			continue;
-		}
-		const code = normalizeOtp(match[1]);
-		// 验证码几乎都含数字；纯字母串更像正文单词，直接放过。
-		if (code && /\d/.test(code)) {
-			return code;
-		}
-	}
-	return '';
+	return detectOtp({ subject, text: body }).code || '';
 }
 
 // 从已存储的 headers JSON 里解析 SPF/DKIM/DMARC，喂给模型做上下文。
@@ -285,11 +265,8 @@ export function sanitizeInboundResult(raw, context = {}) {
 		? String(source.phishing_risk).toLowerCase()
 		: 'safe';
 
-	let otp = normalizeOtp(source.otp_code);
-	const intentText = `${context.subject || ''} ${context.bodyText || ''}`.slice(0, 8000);
-	if (otp && category !== 'security' && !CODE_INTENT.test(intentText)) {
-		otp = '';
-	}
+	const detection = detectOtp({ ...context, text: context.text || context.bodyText });
+	const otp = verifiedOtp(detection, String(source.otp_code || '').trim().replace(/[ \t-]/g, ''));
 
 	const verified = verifyMagicLink(source.magic_link, context);
 

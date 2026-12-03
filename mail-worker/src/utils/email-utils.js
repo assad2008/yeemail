@@ -85,7 +85,7 @@ const emailUtils = {
 			.trim();
 	},
 
-	htmlToText(content, { excludeQuotes = false } = {}) {
+	htmlToText(content, { excludeQuotes = false, omissions } = {}) {
 		if (!content) return ''
 		try {
 			const wrappedContent = content.includes('<body')
@@ -94,11 +94,28 @@ const emailUtils = {
 			const { document } = parseHTML(wrappedContent);
 			document.querySelectorAll('style, script, title').forEach(el => el.remove());
 			if (excludeQuotes) {
-				document.querySelectorAll('blockquote, .gmail_quote, .gmail_extra, [hidden]').forEach(el => el.remove());
+				const remove = el => { if (omissions) omissions.found = true; el.remove(); };
+				// Outlook puts the quoted message after the separator, often outside its container.
+				let tail = document.querySelector('#divRplyFwdMsg');
+				while (tail && tail !== document.body) {
+					while (tail.nextSibling) remove(tail.nextSibling);
+					tail = tail.parentNode;
+				}
+				document.querySelectorAll('blockquote, .gmail_quote, .gmail_extra, .yahoo_quoted, [hidden], [aria-hidden="true"], #divRplyFwdMsg').forEach(remove);
+				document.querySelectorAll('[style]').forEach(el => {
+					if (/display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px|pt|em)?(?:\s*[;!]|$)/i.test(el.getAttribute('style'))) remove(el);
+				});
+				for (const row of document.querySelectorAll('tr')) {
+					const cells = [...row.children];
+					if (cells.length === 6 && cells.every(cell => cell.tagName === 'TD' && /^\d$/.test(cell.textContent.normalize('NFKC').trim()))) {
+						row.textContent = cells.map(cell => cell.textContent.trim()).join('');
+					}
+				}
 			}
 			const text = document.body.innerText;
 			return this.formatText(excludeQuotes ? text.normalize('NFKC') : text);
 		} catch (e) {
+			if (omissions) omissions.found = true;
 			console.error(e)
 			return ''
 		}

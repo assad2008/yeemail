@@ -1,6 +1,5 @@
-import { settingConst } from '../const/entity-const';
+import { detectOtp, inboxOtpEnabled } from '../utils/otp-sms';
 import { aiSwitchConst } from '../const/ai-const';
-import emailUtils from '../utils/email-utils';
 import aiParser from './ai/ai-parser';
 import aiPrompt from './ai/ai-prompt';
 import aiRepo from './ai/ai-repo';
@@ -19,27 +18,10 @@ const aiService = {
 		if (!this.shouldExtractCode(options.aiCode, options.aiCodeFilter, email)) {
 			return '';
 		}
-		const subject = email?.subject || '';
-		const body = emailUtils.formatText(email?.text || '') || emailUtils.htmlToText(email?.html || '');
-		return aiParser.extractCodeRegex(subject, body);
+		return detectOtp(email).code || '';
 	},
 
-	shouldExtractCode(aiCode, aiCodeFilterStr, email) {
-		if (aiCode !== settingConst.aiCode.OPEN) {
-			return false;
-		}
-
-		const filterList = aiCodeFilterStr ? aiCodeFilterStr.split(',').map(item => item.trim().toLowerCase()).filter(Boolean) : [];
-
-		if (filterList.length === 0) {
-			return true;
-		}
-
-		const fromEmail = (email?.from?.address || '').trim().toLowerCase();
-		const fromDomain = emailUtils.getDomain(fromEmail).toLowerCase();
-
-		return filterList.some(item => item === fromEmail || item === fromDomain);
-	},
+	shouldExtractCode: inboxOtpEnabled,
 
 	scheduleInbound(c, ctx, params) {
 		return aiInbound.schedule(c, ctx, params);

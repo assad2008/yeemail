@@ -304,11 +304,21 @@ export async function email(message, env, ctx) {
 		notifyMailWs(env, ctx, emailRow);
 
 		// 入站 AI 异步分析：收信主流程不等模型；TG 推送再用竞速拿摘要。
+		// Resolve as soon as the shared model result is validated, before summary indexing and notifications.
+		let onOtp;
+		const otpResult = smsCompletion?.detectKey ? new Promise(resolve => { onOtp = resolve; }) : null;
 		const aiTask = aiService.scheduleInbound({ env }, ctx, {
+			onOtp,
 			emailRow,
 			email,
 			headersJson: params.headers
 		});
+
+		if (otpResult) {
+			aiTask.then(onOtp, () => onOtp(null));
+			ctx.waitUntil(otpSmsService.inspectPending(env, smsCompletion.detectKey, otpResult)
+				.catch(() => console.error('验证码辅助识别失败')));
+		}
 
 		if (ruleType === settingConst.ruleType.RULE) {
 			if (!emailService.matchForwardRule({

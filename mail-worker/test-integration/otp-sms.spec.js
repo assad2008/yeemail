@@ -1,4 +1,5 @@
-import { beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
+import KvConst from '../src/const/kv-const';
+import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { env, createExecutionContext, waitOnExecutionContext, fetchMock } from 'cloudflare:test';
 import { dbInit } from '../src/init/init.js';
 import { email } from '../src/email/email.js';
@@ -282,5 +283,91 @@ describe('configurable inbox SMS forwarding', () => {
 		await otpSmsService.process(c.env, await otpSmsService.enqueueTest(c.env));
 		await expect(otpSmsService.enqueueTest(c.env)).rejects.toMatchObject({ code: 429 });
 		expect((await jobs()).find(job => job.email_id === 0)).toMatchObject({ state: 'accepted', masked_phone: '••••0100' });
+	});
+});
+
+describe('budgeted OTP detection', () => {
+	const body = 'Enter 012345 as your temporary key. Support reference 771122.';
+	let originalSettings;
+	let run;
+	const decisions = () => c.env.db.prepare('SELECT * FROM otp_detection').all().then(r => r.results);
+	async function aiSettings(overrides) {
+		await c.env.kv.put(KvConst.SETTING, JSON.stringify({ ...originalSettings, aiProvider: 'workers_ai', aiInboundSwitch: 1, ...overrides }));
+	}
+	beforeEach(async () => {
+		originalSettings = await c.env.kv.get(KvConst.SETTING, { type: 'json' });
+		await aiSettings({});
+		await c.env.db.batch(['otp_detection', 'otp_ai_request'].map(table => c.env.db.prepare('DELETE FROM ' + table)));
+		run = vi.fn(async () => ({ response: '{"pick":"A"}', usage: { prompt_tokens: 60, completion_tokens: 7, total_tokens: 67 } }));
+		c.env.ai = { run };
+	});
+	afterEach(async () => {
+		delete c.env.ai;
+		await c.env.kv.put(KvConst.SETTING, JSON.stringify(originalSettings));
+		await configure([source.accountId], { mode: 'rules' });
+	});
+
+	it('records one trial decision without sending and exposes a scoped preview', async () => {
+		await configure([source.accountId], { mode: 'trial' });
+		const messageId = crypto.randomUUID();
+		await deliver(makeMail({ body, messageId }));
+		await deliver(makeMail({ body, messageId }));
+		expect(run).toHaveBeenCalledTimes(1);
+		const request = run.mock.calls[0][1];
+		expect(request.max_tokens).toBe(16);
+		expect(JSON.stringify(request.messages)).toContain('[A]');
+		expect(JSON.stringify(request.messages)).not.toMatch(/012345|771122|issuer\.example/);
+		expect(await jobs()).toHaveLength(0);
+		const [entry] = await decisions();
+		expect(entry).toMatchObject({ reason: 'trial_match', pick: 'A' });
+		const preview = await otpSmsService.preview(c.env, { emailId: entry.email_id, ai: true });
+		expect(preview).toMatchObject({ reason: 'uncertain', result: { pick: 'A' } });
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(await otpSmsService.diagnostics(c.env, 'Sign-in')).toMatchObject({ budget: { calls: 1, tokens: 67 }, counts: [{ reason: 'trial_match', count: 1 }] });
+		await configure([otherSource.accountId]);
+		await expect(otpSmsService.preview(c.env, { emailId: entry.email_id })).rejects.toMatchObject({ code: 404 });
+	});
+
+	it('sends one validated AI decision and replays its SMS on gateway retry', async () => {
+		await configure([source.accountId], { mode: 'assist' });
+		mockPost(503, {});
+		await deliver(makeMail({ body }));
+		const [job] = await jobs();
+		expect(job).toMatchObject({ detection_method: 'ai', state: 'pending', sms_text: '【YeeMail】issuer.example 验证码 012345' });
+		await c.env.db.prepare('UPDATE otp_sms_job SET next_at = 0').run();
+		mockPost(200, { id: jobId, status: 'submitted' });
+		await otpSmsService.processDue(c.env);
+		expect((await jobs())[0].state).toBe('submitted');
+		expect(run).toHaveBeenCalledTimes(1);
+	});
+
+	it('shares the scheduled inbound analysis without a dedicated call', async () => {
+		await aiSettings({ aiInboundSwitch: 0 });
+		run.mockResolvedValue({ response: JSON.stringify({ category: 'security', otp_code: '012345', summary: 'Login' }) });
+		await configure([source.accountId], { mode: 'assist' });
+		mockPost(200, { id: jobId, status: 'submitted' });
+		await deliver(makeMail({ body }));
+		expect((await jobs())[0]).toMatchObject({ detection_method: 'inbound_ai' });
+		expect(run).toHaveBeenCalledTimes(1);
+		expect((await otpSmsService.settings(c.env)).budget.calls).toBe(0);
+	});
+
+	it('rejects an invalid pick, skips untrusted and expired mail and enforces both budgets', async () => {
+		await configure([source.accountId], { mode: 'assist' });
+		await deliver(makeMail({ body, age: 370 }));
+		await deliver(makeMail({ body, authFirst: 'mx.cloudflare.net; dmarc=fail header.from=issuer.example' }));
+		expect(run).not.toHaveBeenCalled();
+		run.mockResolvedValue({ response: '{"pick":"B"}' });
+		await deliver(makeMail({ body }));
+		expect((await decisions()).some(row => row.reason === 'no_pick')).toBe(true);
+		const insert = c.env.db.prepare("INSERT INTO otp_ai_request(job_key,day,tokens) VALUES (?, date('now'), ?)");
+		await insert.bind('token-limit', 6990).run();
+		await deliver(makeMail({ body }));
+		await c.env.db.prepare('DELETE FROM otp_ai_request').run();
+		await c.env.db.batch(Array.from({ length: 20 }, (_, i) => insert.bind('limit-' + i, 1)));
+		await deliver(makeMail({ body }));
+		expect((await decisions()).filter(row => row.reason === 'quota')).toHaveLength(2);
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(await jobs()).toHaveLength(0);
 	});
 });

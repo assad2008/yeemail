@@ -67,6 +67,10 @@
                   <span class="mobile-label" aria-hidden="true">{{ $t(columns[6]) }}</span>
                   <span>{{ detailLabel(item) }}</span>
                 </td>
+                <td role="cell">
+                  <span class="mobile-label" aria-hidden="true">{{ $t(columns[7]) }}</span>
+                  {{ item.email_id ? $t('otpDetection.' + (item.detection_method || 'legacy')) : '—' }}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -107,7 +111,7 @@ import OtpSmsSettings from '@/components/otp-sms-settings/index.vue'
 import { otpSmsHistory, otpSmsHistoryContent } from '@/request/setting.js'
 
 const { t, te, locale } = useI18n()
-const columns = ['otpSmsTime', 'otpSmsSource', 'otpSmsService', 'otpSmsPhone', 'otpSmsResult', 'otpSmsContent', 'otpSmsDetails']
+const columns = ['otpSmsTime', 'otpSmsSource', 'otpSmsService', 'otpSmsPhone', 'otpSmsResult', 'otpSmsContent', 'otpSmsDetails', 'otpDetection.method']
 const history = ref({ records: [], page: 1, total: 0, pageSize: 10 })
 const loading = ref(false)
 const loaded = ref(false)

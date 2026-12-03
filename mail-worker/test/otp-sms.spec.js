@@ -1,8 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import PostalMime from 'postal-mime';
-import { isTrustedOtpDelivery, normalizeOtpRules, otpSmsGatewayConfig, readOtpMail } from '../src/utils/otp-sms';
+import { detectOtp, isTrustedOtpDelivery, normalizeOtpRules, otpSmsGatewayConfig, readOtpMail, verifiedOtp } from '../src/utils/otp-sms';
 
 describe('OTP SMS eligibility', () => {
+	it.each(['012 345', '012-345', '０１２ ３４５'])('joins grouped digits only with evidence: %s', grouped => {
+		expect(readOtpMail({ text: 'Verification code: ' + grouped })?.code).toBe('012345');
+		expect(readOtpMail({ subject: 'Shipping notice', text: 'Tracking: ' + grouped })).toBeNull();
+	});
+
+	it('combines a login subject with a standalone code, including adjacent HTML digit cells', () => {
+		const subject = 'Verify your sign-in';
+		const html = '<table><tr>' + [...'012345'].map(c => '<td>' + c + '</td>').join('') + '</tr></table>';
+		expect(readOtpMail({ subject, text: '012345' })?.code).toBe('012345');
+		expect(readOtpMail({ subject, html })?.code).toBe('012345');
+		expect(detectOtp({ subject, html, text: '999999' }).reason).toBe('conflict');
+		expect(readOtpMail({ subject, html: '<div style="display:none">012345</div>', text: '012345' })).toBeNull();
+	});
+
+	it('verifies every model choice against visible candidates and rejects reference numbers', () => {
+		const mail = { subject: 'Finish signing in', text: 'Enter 012345 as your temporary key. Support reference 771122.' };
+		const review = detectOtp(mail);
+		expect(review.reason).toBe('uncertain');
+		expect(verifiedOtp(review, '012345')).toBe('012345');
+		for (const other of ['771122', '999999', '12345']) expect(verifiedOtp(review, other)).toBe('');
+		expect(verifiedOtp(detectOtp({ ...mail, text: 'Verification code: 111111. Verification code: 222222.' }), '111111')).toBe('');
+	});
 	it('reads a unique code and preserves its leading zeros', () => {
 		expect(readOtpMail({ subject: '登录验证码 012345', text: '您的验证码为 012345，2 分钟内有效。' }))
 			.toEqual({ code: '012345', ttl: 120 });

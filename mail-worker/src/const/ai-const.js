@@ -14,6 +14,7 @@ export const aiStatusConst = {
 
 export const aiActionConst = {
 	INBOUND: 'inbound',
+	OTP_DETECTION: 'otp_detection',
 	SUMMARIZE: 'summarize',
 	TRANSLATE: 'translate',
 	SMART_REPLY: 'smart_reply',

@@ -43,9 +43,36 @@ const dbInit = {
 		await this.v5_3DB(c);
 		await this.v5_4DB(c);
 		await this.v5_5DB(c);
+		await this.v5_6DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v5_6DB(c) {
+		for (const [table, column, initial] of [['otp_sms_setting', 'detection_mode', 'rules'], ['otp_sms_job', 'detection_method', '']]) {
+			try {
+				await c.env.db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT NOT NULL DEFAULT '${initial}'`).run();
+			} catch (error) {
+				if (!error.message.includes(`duplicate column name: ${column}`)) throw error;
+			}
+		}
+		await c.env.db.batch([
+			c.env.db.prepare(`CREATE TABLE IF NOT EXISTS otp_detection (
+				job_key TEXT PRIMARY KEY, email_id INTEGER NOT NULL, account_id INTEGER NOT NULL,
+				sender TEXT NOT NULL, revision TEXT NOT NULL, created_at INTEGER NOT NULL,
+				expires_at INTEGER NOT NULL, lease_until INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL, method TEXT NOT NULL DEFAULT '',
+				pick TEXT NOT NULL DEFAULT ''
+			)`),
+			c.env.db.prepare('CREATE INDEX IF NOT EXISTS idx_otp_detection_reason ON otp_detection(reason, expires_at)'),
+			c.env.db.prepare('CREATE INDEX IF NOT EXISTS idx_otp_detection_mail ON otp_detection(email_id)'),
+			c.env.db.prepare('CREATE INDEX IF NOT EXISTS idx_otp_detection_time ON otp_detection(created_at)'),
+			c.env.db.prepare(`CREATE TABLE IF NOT EXISTS otp_ai_request (
+				job_key TEXT PRIMARY KEY, day TEXT NOT NULL, tokens INTEGER NOT NULL,
+				fingerprint TEXT NOT NULL DEFAULT '', pick TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT ''
+			)`),
+			c.env.db.prepare('CREATE INDEX IF NOT EXISTS idx_otp_ai_request_day ON otp_ai_request(day)')
+		]);
 	},
 
 	async v5_5DB(c) {

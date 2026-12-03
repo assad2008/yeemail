@@ -12,6 +12,14 @@ export function otpSmsSettings() {
     return http.get('/setting/otpSms')
 }
 
+export function otpDiagnostics(q = '') {
+    return http.get('/setting/otpSms/diagnostics', { params: { q } })
+}
+
+export function previewOtp(emailId, ai = false) {
+    return http.post('/setting/otpSms/preview', { emailId, ai })
+}
+
 export function otpSmsHistory(page) {
     return http.get('/setting/otpSms/history', { params: { page } })
 }

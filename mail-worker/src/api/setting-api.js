@@ -16,6 +16,18 @@ app.get('/setting/otpSms', async (c) => {
 	return c.json(result.ok(await otpSmsService.settings(c.env)));
 });
 
+app.get('/setting/otpSms/diagnostics', async c => {
+	requireSmsAdmin(c);
+	c.header('Cache-Control', 'no-store');
+	return c.json(result.ok(await otpSmsService.diagnostics(c.env, c.req.query('q'))));
+});
+
+app.post('/setting/otpSms/preview', async c => {
+	requireSmsAdmin(c);
+	c.header('Cache-Control', 'no-store');
+	return c.json(result.ok(await otpSmsService.preview(c.env, await c.req.json())));
+});
+
 app.get('/setting/otpSms/history', async (c) => {
 	requireSmsAdmin(c);
 	c.header('Cache-Control', 'no-store');

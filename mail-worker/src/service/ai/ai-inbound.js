@@ -1,3 +1,4 @@
+import { inboxOtpEnabled } from '../../utils/otp-sms';
 import settingService from '../setting-service';
 import aiProvider from './ai-provider';
 import aiPrompt from './ai-prompt';
@@ -22,7 +23,7 @@ function excludeDomains(setting) {
 		.filter(Boolean);
 }
 
-function isExcluded(setting, email) {
+export function isExcluded(setting, email) {
 	const list = excludeDomains(setting);
 	if (list.length === 0) {
 		return false;
@@ -56,7 +57,7 @@ const aiInbound = {
 		return task;
 	},
 
-	async process(c, ctx, { emailRow, email, headersJson }) {
+	async process(c, ctx, { emailRow, email, headersJson, onOtp }) {
 		const emailId = Number(emailRow?.emailId);
 		const userId = Number(emailRow?.userId || 0);
 		if (!emailId || userId <= 0) {
@@ -164,6 +165,7 @@ const aiInbound = {
 				fromAddress: fromAddress(email)
 			});
 
+			onOtp?.({ otpCode: value.otpCode });
 			await aiRepo.saveResult(c, emailId, { ...value, model });
 
 			// 分类规则：只允许归档/标已读，且失败不影响收信与 AI 结果。
@@ -175,7 +177,7 @@ const aiInbound = {
 			}
 
 			// 入站正则没提出来、AI 提出来了，再回填一次。
-			if (value.otpCode && !emailRow.code) {
+			if (value.otpCode && !emailRow.code && inboxOtpEnabled(setting.aiCode, setting.aiCodeFilter, email)) {
 				await this.safeWrite(() => c.env.db.prepare(
 					`UPDATE email SET code = ?1 WHERE email_id = ?2 AND code = ''`
 				).bind(value.otpCode, emailId).run());
