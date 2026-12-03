@@ -39,9 +39,99 @@ const dbInit = {
 		await this.v4_9DB(c);
 		await this.v5_0DB(c);
 		await this.v5_1DB(c);
+		await this.v5_2DB(c);
+		await this.v5_3DB(c);
+		await this.v5_4DB(c);
+		await this.v5_5DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v5_5DB(c) {
+		for (const [table, name, definition] of [
+			['otp_sms_setting', 'rules', "TEXT NOT NULL DEFAULT '[]'"],
+			['otp_sms_job', 'sms_text', 'TEXT']
+		]) {
+			try {
+				await c.env.db.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`).run();
+			} catch (error) {
+				if (!error.message.includes(`duplicate column name: ${name}`)) throw error;
+			}
+		}
+	},
+
+	async v5_4DB(c) {
+		for (const column of [
+			['mailbox', "TEXT NOT NULL DEFAULT ''"],
+			['sender', "TEXT NOT NULL DEFAULT ''"],
+			['delivery_status', "TEXT NOT NULL DEFAULT ''"],
+			['delivery_code', 'INTEGER']
+		]) {
+			const [name, definition] = column;
+			try {
+				await c.env.db.prepare(`ALTER TABLE otp_sms_job ADD COLUMN ${name} ${definition}`).run();
+			} catch (error) {
+				if (!error.message.includes(`duplicate column name: ${name}`)) throw error;
+			}
+		}
+		await c.env.db.prepare(`UPDATE otp_sms_job SET next_at = unixepoch()
+			WHERE state = 'submitted' AND delivery_status = '' AND gateway_id <> '' AND next_at = 0
+			AND created_at > unixepoch() - 86400`).run();
+	},
+
+	async v5_3DB(c) {
+		try {
+			await c.env.db.prepare('ALTER TABLE otp_sms_job ADD COLUMN account_id INTEGER NOT NULL DEFAULT 0').run();
+		} catch (error) {
+			if (!error.message.includes('duplicate column name: account_id')) throw error;
+		}
+		await c.env.db.batch([
+			c.env.db.prepare(`CREATE TABLE IF NOT EXISTS otp_sms_mailbox (
+				account_id INTEGER PRIMARY KEY NOT NULL,
+				revision TEXT NOT NULL
+			)`),
+			c.env.db.prepare(`INSERT OR IGNORE INTO otp_sms_mailbox (account_id, revision)
+				SELECT f.account_id, '' FROM otp_sms_setting s JOIN forward_source f ON f.source_id = s.source_id
+				WHERE s.source_id <> 0 AND f.is_del = 0`),
+			c.env.db.prepare(`UPDATE otp_sms_job AS j SET account_id = (
+				SELECT f.account_id FROM forward_source f WHERE f.source_id = j.source_id
+			), revision = CASE WHEN email_id <> 0 THEN revision || ':' ELSE revision END
+				WHERE account_id = 0 AND source_id <> 0 AND EXISTS (
+					SELECT 1 FROM forward_source f WHERE f.source_id = j.source_id
+				)`),
+			c.env.db.prepare('UPDATE otp_sms_setting SET source_id = 0 WHERE source_id <> 0')
+		]);
+	},
+
+	async v5_2DB(c) {
+		await c.env.db.batch([
+			c.env.db.prepare(`CREATE TABLE IF NOT EXISTS otp_sms_setting (
+				id INTEGER PRIMARY KEY CHECK (id = 1),
+				source_id INTEGER NOT NULL,
+				phone TEXT NOT NULL,
+				senders TEXT NOT NULL,
+				enabled INTEGER NOT NULL,
+				revision TEXT NOT NULL
+			)`),
+			c.env.db.prepare(`CREATE TABLE IF NOT EXISTS otp_sms_job (
+				job_key TEXT PRIMARY KEY NOT NULL,
+				source_id INTEGER NOT NULL,
+				email_id INTEGER NOT NULL,
+				revision TEXT NOT NULL,
+				masked_phone TEXT NOT NULL,
+				state TEXT NOT NULL DEFAULT 'pending',
+				detail TEXT NOT NULL DEFAULT '',
+				gateway_id TEXT NOT NULL DEFAULT '',
+				attempts INTEGER NOT NULL DEFAULT 0,
+				created_at INTEGER NOT NULL,
+				expires_at INTEGER NOT NULL,
+				next_at INTEGER NOT NULL
+			)`),
+			c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_otp_sms_due ON otp_sms_job(state, next_at)`),
+			c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_otp_sms_history ON otp_sms_job(source_id, created_at DESC)`),
+			c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_otp_sms_retention ON otp_sms_job(created_at)`)
+		]);
 	},
 
 	async v5_1DB(c) {

@@ -287,6 +287,13 @@
             </div>
           </div>
 
+          <div v-if="userStore.user.type === 0" class="settings-card">
+            <div class="card-title">{{ $t('otpSmsTitle') }}</div>
+            <div class="card-content">
+              <router-link to="/otp-sms">{{ $t('otpSmsManage') }}</router-link>
+            </div>
+          </div>
+
           <!-- Object Storage Card -->
           <div class="settings-card">
             <div class="card-title">{{ $t('oss') }}</div>

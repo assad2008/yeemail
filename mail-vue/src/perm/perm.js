@@ -37,6 +37,16 @@ export function permsToRouter(permKeys) {
 }
 
 const routers = {
+    '*': [{
+        path: '/otp-sms',
+        name: 'otp-sms',
+        component: () => import('@/views/otp-sms/index.vue'),
+        meta: {
+            title: 'otpSmsTitle',
+            name: 'otp-sms',
+            menu: true
+        }
+    }],
     'email:send': [
         {
             path: '/sent',

@@ -16,6 +16,7 @@ import webhookService from '../service/webhook-service';
 import ruleService from '../service/rule-service';
 import forwardSourceService from '../service/forward-source-service';
 import r2Service from '../service/r2-service';
+import otpSmsService from '../service/otp-sms-service';
 import { notifyForwardVerifyWs, notifyMailWs } from '../websocket/notify';
 
 // TG 推送与 AI 摘要的竞速窗口：小模型通常 1~2 秒内返回，超时不阻塞通知。
@@ -252,7 +253,18 @@ export async function email(message, env, ctx) {
 			console.error(e);
 		}
 
-		emailRow = await emailService.completeReceive({ env }, account ? emailConst.status.RECEIVE : emailConst.status.NOONE, emailRow.emailId);
+		let smsCompletion;
+		if (account && userRow?.email === env.admin) {
+			try {
+				smsCompletion = await otpSmsService.completeInbound(env, { forwardSource, account, user: userRow, message, mail: email, row: emailRow });
+			} catch {
+				console.error('验证码短信任务登记失败');
+			}
+		}
+		emailRow = smsCompletion?.row ?? await emailService.completeReceive({ env }, account ? emailConst.status.RECEIVE : emailConst.status.NOONE, emailRow.emailId);
+		if (smsCompletion?.key) {
+			ctx.waitUntil(otpSmsService.process(env, smsCompletion.key).catch(() => console.error('验证码短信任务处理失败')));
+		}
 
 		// 代收来源：更新统计、识别确认信、可选自动打标签。
 		if (forwardSource) {

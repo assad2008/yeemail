@@ -85,7 +85,7 @@ const emailUtils = {
 			.trim();
 	},
 
-	htmlToText(content) {
+	htmlToText(content, { excludeQuotes = false } = {}) {
 		if (!content) return ''
 		try {
 			const wrappedContent = content.includes('<body')
@@ -93,8 +93,11 @@ const emailUtils = {
 				: `<!DOCTYPE html><html><body>${content}</body></html>`;
 			const { document } = parseHTML(wrappedContent);
 			document.querySelectorAll('style, script, title').forEach(el => el.remove());
-			let text = document.body.innerText;
-			return this.formatText(text);
+			if (excludeQuotes) {
+				document.querySelectorAll('blockquote, .gmail_quote, .gmail_extra, [hidden]').forEach(el => el.remove());
+			}
+			const text = document.body.innerText;
+			return this.formatText(excludeQuotes ? text.normalize('NFKC') : text);
 		} catch (e) {
 			console.error(e)
 			return ''

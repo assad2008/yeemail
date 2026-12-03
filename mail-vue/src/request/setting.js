@@ -8,6 +8,26 @@ export function settingQuery() {
     return http.get('/setting/query')
 }
 
+export function otpSmsSettings() {
+    return http.get('/setting/otpSms')
+}
+
+export function otpSmsHistory(page) {
+    return http.get('/setting/otpSms/history', { params: { page } })
+}
+
+export function otpSmsHistoryContent(id) {
+    return http.get(`/setting/otpSms/history/${id}/content`)
+}
+
+export function saveOtpSmsSettings(data) {
+    return http.put('/setting/otpSms', data)
+}
+
+export function sendOtpSmsTest() {
+    return http.post('/setting/otpSms/test')
+}
+
 export function websiteConfig() {
     return http.get('/setting/websiteConfig')
 }

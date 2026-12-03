@@ -237,6 +237,19 @@
           </button>
         </el-tooltip>
 
+        <el-tooltip v-if="hasPerm('*')" :disabled="!collapsed" :content="$t('otpSmsTitle')" placement="right" :show-after="150">
+          <button
+            type="button"
+            class="nav-item"
+            :class="{ 'is-active': route.meta.name === 'otp-sms' }"
+            @click="router.push({ name: 'otp-sms' })"
+            :aria-label="$t('otpSmsTitle')"
+          >
+            <span class="nav-icon"><Icon icon="mdi:message-text-outline" width="18" height="18" /></span>
+            <span v-if="!collapsed" class="menu-name">{{ $t('otpSmsTitle') }}</span>
+          </button>
+        </el-tooltip>
+
         <el-tooltip v-if="hasPerm('setting:query')" :disabled="!collapsed" :content="$t('SystemSettings')" placement="right" :show-after="150">
           <button
             type="button"

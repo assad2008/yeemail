@@ -439,6 +439,30 @@ pnpm deploy
 
 未配置时，AI 搜索与 MCP 的 `search_emails` 会自动回退到关键词匹配。
 
+## 验证码短信转发
+
+管理员从侧栏「管理 → 验证码短信转发」进入独立页面（`/otp-sms`）。可选多个普通收件箱或外部邮箱代收来源，共用一个接收手机号和一份可选发件人白名单。新安装默认关闭，升级保留原有配置和记录。
+
+1. 部署更新并按「初始化数据库」执行一次 `/api/init` 更新 D1。
+2. 在 4G 网关的「系统设置 → 业务 API Key」为 YeeMail 签发一把设备 Key。
+3. 在 `mail-worker` 下执行以下命令。网关地址填 HTTPS 基址，如 `https://sms-api.pubapp.dev`。使用该域名时，Zero Trust 中对应的 Access 应用需添加授权 YeeMail Service Token 的 **Service Auth** 策略。
+
+   ```powershell
+   pnpm wrangler secret put OTP_SMS_GATEWAY_URL --config wrangler.toml
+   pnpm wrangler secret put OTP_SMS_DEVICE_KEY --config wrangler.toml
+   pnpm wrangler secret put OTP_SMS_ACCESS_CLIENT_ID --config wrangler.toml
+   pnpm wrangler secret put OTP_SMS_ACCESS_CLIENT_SECRET --config wrangler.toml
+   ```
+
+4. 在独立页面选择监听邮箱并填写手机号。可填写允许的发件邮箱或域名。保存设置，发送测试短信，在「发送记录」查看结果。
+5. 开启自动转发后，用真实验证码邮件验证。邮件须通过 Cloudflare 对原始发件域的验证。Gmail 代收还校验 SMTP 转发信封与 Gmail 来源，其他代收来源核对邮件原始收件人或抄送人。
+
+需要识别特定服务的邮件时，在「验证码识别规则」添加该服务的发件邮箱或域名，选择匹配主题或正文，再填写带 `{code}` 的模板，例如 `登录口令是 {code}`。自定义规则优先，未提取到验证码时使用内置规则。同一批规则匹配到不同验证码时跳过转发。自定义规则也受发件人白名单和邮件来源校验约束。
+
+Worker 发送 `POST /api/v1/outbox`，请求正文为 `{to, text}`，重试沿用同一个 `Idempotency-Key`。202 表示网关受理，200 表示幂等重放返回原任务。Worker 使用同一设备 API Key 调用 `GET /api/v1/outbox/{id}` 查询任务。使用 Access 保护的公网域名时，两种请求都携带 `CF-Access-Client-Id` 和 `CF-Access-Client-Secret`，设备 Key 放在 `Authorization: Bearer …`。
+
+发送记录显示最近 7 天的来源邮箱、发码服务域名及发件地址、脱敏手机号和发送结果。管理员点击「发送内容 → 查看」可读取发送给网关的原始短信文本，随记录保留 7 天。升级前已处理且未保存短信内容的记录显示暂无内容。网关分别记录运营商提交与终端送达。YeeMail 在任务创建后 24 小时内查询送达回执，收到回执后可显示送达或送达失败，部分运营商可能不会提供回执。失败详情使用设备返回的错误码及运营商状态码。旧记录中未保存的来源和发件地址可从仍存在的关联数据读取。验证码任务仅处理新邮件，并在有效期内重试提交。受理后的发送时限由网关队列控制。
+
 ## 开放 API 与 MCP
 
 ### Public API

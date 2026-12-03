@@ -4,6 +4,7 @@ import userService from './service/user-service';
 import verifyRecordService from './service/verify-record-service';
 import emailService from './service/email-service';
 import outboxService from './service/outbox-service';
+import otpSmsService from './service/otp-sms-service';
 import r2Service from './service/r2-service';
 import oauthService from './service/oauth-service';
 import analysisService from './service/analysis-service';
@@ -53,6 +54,9 @@ export default {
 	email: email,
 	async scheduled(c, env, ctx) {
 		if (c.cron === '* * * * *') {
+			if (env.OTP_SMS_GATEWAY_URL) {
+				ctx.waitUntil(otpSmsService.processDue(env).catch(() => console.error('验证码短信定时任务失败')));
+			}
 			await outboxService.processDue({ env });
 			return;
 		}
