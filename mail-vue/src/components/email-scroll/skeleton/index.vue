@@ -6,7 +6,7 @@
         <Icon style="color: var(--el-border-color)" icon="mdi:star-outline" width="18" height="18"/>
       </div>
       <div v-else class="star-spacer"></div>
-      <div class="title title-column">
+      <div class="title">
         <div class="email-sender">
           <div class="email-status" v-if="showStatus"></div>
           <div v-else></div>

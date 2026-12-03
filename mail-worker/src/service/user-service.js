@@ -31,7 +31,7 @@ import { closeUserSessions } from '../websocket/notify';
 
 // 用户列表不下发口令哈希与盐。
 const userListColumns = Object.fromEntries(
-	Object.entries(getTableColumns(user)).filter(([key]) => key !== 'password' && key !== 'salt')
+	Object.entries(getTableColumns(user)).filter(([key]) => !['password', 'salt', 'defaultInboxAccountId'].includes(key))
 );
 
 const userService = {
@@ -55,6 +55,10 @@ const userService = {
 		user.sendCount = userRow.sendCount;
 		user.email = userRow.email;
 		user.account = account;
+		const canQueryAccounts = permKeys.includes('*') || permKeys.includes('account:query');
+		user.defaultInboxAccount = userRow.defaultInboxAccountId && canQueryAccounts
+			? await accountService.selectInboxAccount(c, userRow.defaultInboxAccountId, userRow.userId)
+			: null;
 		user.name = account.name;
 		user.signature = userRow.signature || '';
 		user.permKeys = permKeys;
@@ -99,6 +103,19 @@ const userService = {
 		const signature = signatureUtils.sanitize(params.signature);
 		await orm(c).update(user).set({ signature }).where(eq(user.userId, userId)).run();
 		return signature;
+	},
+
+	async setDefaultInbox(c, params, userId) {
+		const accountId = params?.accountId;
+		if (!Number.isSafeInteger(accountId) || accountId < 0) {
+			throw new BizError(t('noUserAccount'));
+		}
+		const inbox = accountId ? await accountService.selectInboxAccount(c, accountId, userId) : null;
+		if (accountId && !inbox) {
+			throw new BizError(t('noUserAccount'));
+		}
+		await orm(c).update(user).set({ defaultInboxAccountId: accountId }).where(eq(user.userId, userId)).run();
+		return inbox;
 	},
 
 	selectByEmail(c, email) {

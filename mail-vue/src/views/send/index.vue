@@ -38,7 +38,7 @@ onMounted(() => {
 })
 
 watch(() => accountStore.currentAccountId, () => {
-  sendScroll.value.refreshList();
+  sendScroll.value.refreshList(true)
 })
 
 watch(

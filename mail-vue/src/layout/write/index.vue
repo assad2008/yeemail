@@ -241,6 +241,7 @@ import {getUndoSeconds, enqueueSend, cancelSend, isSendScheduled, scheduleSend a
 import {prepareDraftAttachments} from "@/utils/draft.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
+import {AccountKindEnum} from "@/enums/account-enum.js";
 import {useEmailStore} from "@/store/email.js";
 import {useForwardSourceStore} from "@/store/forward-source.js";
 import {fileToBase64, formatBytes} from "@/utils/file-utils.js";
@@ -1057,7 +1058,7 @@ function open(override = null) {
     form.accountId = override.accountId
     form.sendEmail = override.accountEmail || userStore.user.email
     form.name = override.accountName || userStore.user.name
-  } else if (!accountStore.currentAccount.email) {
+  } else if (!accountStore.currentAccount.email || accountStore.currentAccount.kind === AccountKindEnum.FORWARD) {
     form.sendEmail = userStore.user.email;
     form.accountId = userStore.user.account.accountId;
     form.name = userStore.user.name;

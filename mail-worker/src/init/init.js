@@ -38,9 +38,18 @@ const dbInit = {
 		await this.v4_8DB(c);
 		await this.v4_9DB(c);
 		await this.v5_0DB(c);
+		await this.v5_1DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v5_1DB(c) {
+		try {
+			await c.env.db.prepare('ALTER TABLE user ADD COLUMN default_inbox_account_id INTEGER NOT NULL DEFAULT 0').run();
+		} catch (error) {
+			if (!error.message.includes('duplicate column name: default_inbox_account_id')) throw error;
+		}
 	},
 
 	async v3_6DB(c) {

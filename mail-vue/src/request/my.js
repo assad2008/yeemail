@@ -16,3 +16,7 @@ export function setMySignature(signature) {
     return http.put('/my/setSignature', {signature})
 }
 
+export function setDefaultInbox(accountId) {
+    return http.put('/my/defaultInbox', {accountId})
+}
+

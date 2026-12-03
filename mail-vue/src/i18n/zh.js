@@ -728,6 +728,9 @@ const zh = {
 
     // 转发式代收聚合
     myMailboxes: '我的邮箱',
+    defaultInbox: '默认收件箱',
+    setDefaultInbox: '设为默认收件箱',
+    defaultInboxSaved: '已设置默认收件箱',
     forwardSources: '代收聚合',
     addForwardSource: '添加代收',
     addForwardSourceHint: '添加代收邮箱，自动汇总外部邮件',

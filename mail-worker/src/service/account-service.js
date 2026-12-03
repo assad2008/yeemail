@@ -199,6 +199,19 @@ const accountService = {
 			.get();
 	},
 
+	async selectInboxAccount(c, accountId, userId) {
+		const row = await this.selectById(c, accountId);
+		if (!row || row.userId !== userId) return null;
+		if (row.kind === accountConst.kind.NORMAL) return row;
+
+		const source = await orm(c).select({ sourceId: forwardSource.sourceId }).from(forwardSource).where(and(
+			eq(forwardSource.accountId, accountId),
+			eq(forwardSource.userId, userId),
+			eq(forwardSource.isDel, isDel.NORMAL)
+		)).get();
+		return source ? { ...row, allReceive: accountConst.allReceive.CLOSE } : null;
+	},
+
 	async insert(c, params) {
 		await orm(c).insert(account).values({ ...params }).returning();
 	},

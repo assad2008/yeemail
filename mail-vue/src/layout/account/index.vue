@@ -6,7 +6,7 @@
         <span class="count-pill" v-if="totalMailboxCount">{{ totalMailboxCount }}</span>
       </div>
       <div class="head-actions">
-        <el-tooltip v-if="hasPerm('account:add')" :content="$t('addAccount')" placement="bottom" :show-after="400">
+        <el-tooltip v-if="canAddAccount" :content="$t('addAccount')" placement="bottom" :show-after="400">
           <button type="button" class="icon-btn icon-btn-primary" @click="add" :aria-label="$t('addAccount')">
             <Icon icon="ion:add-outline" width="18" height="18" />
           </button>
@@ -30,7 +30,7 @@
           :class="[itemBg(item.accountId), { 'is-all-receive': item.allReceive }]"
           v-for="item in accounts"
           :key="item.accountId"
-          @click="changeAccount(item)"
+          @click="changeAccount(item); $emit('select-mailbox')"
         >
           <div class="account-main">
             <el-tooltip
@@ -59,6 +59,7 @@
             <div class="account-meta" :title="item.email">
               <div class="account-top">
                 <span class="account-local">{{ splitEmail(item.email).local }}</span>
+                <span v-if="defaultInboxAccountId === item.accountId" class="default-inbox-tag" :title="$t('defaultInbox')">{{ $t('default') }}</span>
                 <span class="all-receive-tag" v-if="item.allReceive">{{ $t('allReceive') }}</span>
                 <span class="account-unread" v-if="unreadOf(item)">{{ unreadOf(item) > 99 ? '99+' : unreadOf(item) }}</span>
               </div>
@@ -78,15 +79,7 @@
                 </button>
               </el-tooltip>
 
-              <span class="mini-btn is-disabled" v-if="showNullSetting(item)">
-                <svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15">
-                  <circle cx="5" cy="12" r="1.6" />
-                  <circle cx="12" cy="12" r="1.6" />
-                  <circle cx="19" cy="12" r="1.6" />
-                </svg>
-              </span>
-
-              <el-dropdown v-else trigger="click">
+              <el-dropdown trigger="click">
                 <button type="button" class="mini-btn" :aria-label="$t('moreActions')">
                   <svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15">
                     <circle cx="5" cy="12" r="1.6" />
@@ -96,9 +89,11 @@
                 </button>
                 <template #dropdown>
                   <el-dropdown-menu>
+                    <el-dropdown-item :disabled="savingDefaultInbox || defaultInboxAccountId === item.accountId"
+                                      @click="saveDefaultInbox(item.accountId)">{{ $t('setDefaultInbox') }}</el-dropdown-item>
                     <el-dropdown-item v-if="hasPerm('email:send')" @click="openSetName(item)">{{ $t('rename') }}</el-dropdown-item>
-                    <el-dropdown-item @click="openSignature(item)">{{ $t('setSignature') }}</el-dropdown-item>
-                    <el-dropdown-item @click="setAsTop(item)">{{ $t('pin') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="canManageMailbox(item)" @click="openSignature(item)">{{ $t('setSignature') }}</el-dropdown-item>
+                    <el-dropdown-item v-if="canManageMailbox(item)" @click="setAsTop(item)">{{ $t('pin') }}</el-dropdown-item>
                     <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId && hasPerm('account:delete')"
                                       divided
                                       @click="remove(item)">{{ $t('delete') }}
@@ -168,7 +163,7 @@
           :class="itemBg(item.accountId)"
           v-for="item in forwardSources"
           :key="'forward-' + item.sourceId"
-          @click="changeForwardSource(item)"
+          @click="changeForwardSource(item); $emit('select-mailbox')"
         >
           <div class="forward-main">
             <span class="provider-icon" :style="{ '--provider-color': item.color || providerMeta(item.provider).color }">
@@ -177,6 +172,7 @@
             <div class="forward-meta">
               <div class="forward-name">
                 <span class="forward-name-text">{{ item.displayName || providerMeta(item.provider).label }}</span>
+                <span v-if="defaultInboxAccountId === item.accountId" class="default-inbox-tag" :title="$t('defaultInbox')">{{ $t('default') }}</span>
                 <el-tooltip :content="$t('forwardStatus_' + item.status)" placement="top" :show-after="400">
                   <span class="status-dot" :class="'is-' + item.status"></span>
                 </el-tooltip>
@@ -198,6 +194,8 @@
                 </button>
                 <template #dropdown>
                   <el-dropdown-menu>
+                    <el-dropdown-item :disabled="savingDefaultInbox || defaultInboxAccountId === item.accountId"
+                                      @click="saveDefaultInbox(item.accountId)">{{ $t('setDefaultInbox') }}</el-dropdown-item>
                     <el-dropdown-item @click="copyAccount(item.receiveEmail)">{{ $t('copyAddress') }}</el-dropdown-item>
                     <el-dropdown-item v-if="item.status === ForwardSourceStatusEnum.PAUSED"
                                       @click="setForwardStatus(item, ForwardSourceStatusEnum.ACTIVE)">{{ $t('forwardResume') }}</el-dropdown-item>
@@ -319,6 +317,7 @@ import { useSettingStore } from "@/store/setting.js";
 import { useAccountStore } from "@/store/account.js";
 import { useEmailStore } from "@/store/email.js";
 import { useUserStore } from "@/store/user.js";
+import { setDefaultInbox } from "@/request/my.js";
 import { useForwardSourceStore } from "@/store/forward-source.js";
 import { hasPerm } from "@/perm/perm.js"
 import { useI18n } from "vue-i18n";
@@ -329,9 +328,16 @@ import forwardSourceDialog from "@/components/forward-source/index.vue";
 import { reloadTurnstileScript } from "@/utils/turnstile-script.js";
 
 const { t } = useI18n();
+defineEmits(['select-mailbox'])
 const userStore = useUserStore();
+const primaryAccountId = computed(() => userStore.user.account?.accountId)
+const defaultInboxAccountId = computed(() => userStore.user.defaultInboxAccount?.accountId ?? primaryAccountId.value)
+const savingDefaultInbox = ref(false)
 const accountStore = useAccountStore();
 const settingStore = useSettingStore();
+const canAddAccount = computed(() => hasPerm('account:add')
+  && settingStore.settings.manyEmail === 0
+  && settingStore.settings.addEmail === 0)
 const emailStore = useEmailStore();
 const forwardSourceStore = useForwardSourceStore();
 const forwardDialogShow = ref(false)
@@ -548,8 +554,29 @@ function setAllReceive(account) {
   })
 }
 
-function showNullSetting(item) {
-  return !hasPerm('email:send') && !(item.accountId !== userStore.user.account.accountId && hasPerm('account:delete'))
+function canManageMailbox(item) {
+  return hasPerm('email:send') || (item.accountId !== primaryAccountId.value && hasPerm('account:delete'))
+}
+
+async function saveDefaultInbox(accountId) {
+  if (savingDefaultInbox.value || accountId === defaultInboxAccountId.value) return
+  savingDefaultInbox.value = true
+  try {
+    userStore.user.defaultInboxAccount = await setDefaultInbox(accountId === primaryAccountId.value ? 0 : accountId)
+    ElMessage({ message: t('defaultInboxSaved'), type: 'success', plain: true })
+  } catch (error) {
+    console.error(error)
+  } finally {
+    savingDefaultInbox.value = false
+  }
+}
+
+function selectAfterRemoval(accountId) {
+  const user = userStore.user
+  if (user.defaultInboxAccount?.accountId === accountId) user.defaultInboxAccount = null
+  if (accountStore.currentAccountId === accountId) {
+    changeAccount(user.defaultInboxAccount || user.account)
+  }
 }
 
 function itemBg(accountId) {
@@ -566,6 +593,7 @@ function remove(account) {
       const index = accounts.findIndex(item => item.accountId === account.accountId);
       accounts.splice(index, 1);
       accountStore.accounts = [...accounts]
+      selectAfterRemoval(account.accountId)
       // 邮箱被删掉后它名下的未读不再计入角标，立即重新拉取。
       emailStore.refreshUnread(0)
       if (accounts.length < queryParams.size) {
@@ -680,14 +708,7 @@ function removeForward(item, deleteEmails) {
       // 来源被删除后这个邮箱不再出现在侧栏：未读角标必须重新拉一次，
       // 否则「保留历史邮件」的那些未读会一直挂在标题和侧栏上。
       emailStore.refreshUnread(0)
-      if (Number(accountStore.currentAccountId) === Number(item.accountId)) {
-        if (accounts[0]) {
-          changeAccount(accounts[0])
-        } else {
-          accountStore.currentAccountId = 0
-          accountStore.currentAccount = {}
-        }
-      }
+      selectAfterRemoval(item.accountId)
       ElMessage({ message: t('delSuccessMsg'), type: 'success', plain: true })
     } catch (e) {
       console.error(e)
@@ -763,10 +784,12 @@ function getAccountList() {
     if (list.length < queryParams.size) {
       noLoading.value = true
     }
-    if (accounts.length === 0 && list.length > 0) {
-      // 置顶后 list[0] 不再固定是主邮箱，优先恢复当前选中的邮箱，避免刷新后跳到别的邮箱。
-      const currentId = Number(accountStore.currentAccountId)
-      accountStore.currentAccount = list.find(item => Number(item.accountId) === currentId) || list[0]
+    const currentId = Number(accountStore.currentAccountId)
+    const current = list.find(item => Number(item.accountId) === currentId)
+    if (current) {
+      accountStore.currentAccount = current
+    } else if (!currentId && list.length > 0) {
+      changeAccount(list[0])
     }
 
     accounts.push(...list)
@@ -1154,6 +1177,15 @@ function submit() {
     justify-content: center;
     flex-shrink: 0;
     font-variant-numeric: tabular-nums;
+  }
+
+  .default-inbox-tag {
+    flex-shrink: 0;
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-size: 10px;
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
   }
 
   /* 侧栏邮件数量：只出现在当前选中的邮箱上，和右侧列表「共 N 封」同一个数字 */

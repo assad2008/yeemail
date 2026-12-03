@@ -728,6 +728,9 @@ const en = {
 
     // Forwarded inbox aggregation
     myMailboxes: 'My mailboxes',
+    defaultInbox: 'Default inbox',
+    setDefaultInbox: 'Set as default inbox',
+    defaultInboxSaved: 'Default inbox saved',
     forwardSources: 'Forwarded inbox',
     addForwardSource: 'Add forwarded mailbox',
     addForwardSourceHint: 'Aggregate external mail automatically',

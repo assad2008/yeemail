@@ -1,5 +1,5 @@
 <template>
-  <div class="email-container">
+  <div class="email-container" :style="{ '--email-row-height': `${itemHeight}px` }">
     <div class="header-actions">
       <div class="header-check">
         <el-checkbox
@@ -20,64 +20,66 @@
         <slot name="actions"></slot>
 
         <slot name="first"></slot>
+      </div>
 
-        <template v-if="selectedCount > 0">
-          <span class="action-divider"></span>
-          <span class="selected-pill">{{ $t('selectedCount', { count: selectedCount }) }}</span>
-          <el-tooltip v-if="isTrash && hasPerm('email:delete')" :content="$t('restoreSelected')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn" @click="handleRestoreSelected" :aria-label="$t('restoreSelected')">
-              <Icon icon="mdi:restore" width="18" height="18" />
-            </button>
-          </el-tooltip>
-          <el-tooltip v-if="canArchive" :content="$t('archive')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn" @click="handleArchive(1)" :aria-label="$t('archive')">
-              <Icon icon="mdi:archive-arrow-down-outline" width="18" height="18" />
-            </button>
-          </el-tooltip>
-          <el-tooltip v-if="canArchive && props.archivedMode" :content="$t('unarchive')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn" @click="handleArchive(0)" :aria-label="$t('unarchive')">
-              <Icon icon="mdi:archive-arrow-up-outline" width="18" height="18" />
-            </button>
-          </el-tooltip>
-          <el-tooltip v-if="canLabel" :content="$t('labels')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn" @click="openLabelDialog('label')" :aria-label="$t('labels')">
-              <Icon icon="mdi:label-multiple-outline" width="18" height="18" />
-            </button>
-          </el-tooltip>
-          <el-tooltip v-if="canLabel" :content="$t('folders')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn" @click="openLabelDialog('folder')" :aria-label="$t('folders')">
-              <Icon icon="mdi:folder-move-outline" width="18" height="18" />
-            </button>
-          </el-tooltip>
-          <el-tooltip v-if="!isTrash && showUnread && hasPerm('email:delete')" :content="$t('markAsRead')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn" @click="handleRead(1)" :aria-label="$t('markAsRead')">
-              <Icon icon="fluent:mail-read-20-regular" width="18" height="18" />
-            </button>
-          </el-tooltip>
-          <el-tooltip v-if="!isTrash && showUnread && hasPerm('email:delete')" :content="$t('markAsUnread')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn" @click="handleRead(0)" :aria-label="$t('markAsUnread')">
-              <Icon icon="fluent:mail-unread-20-regular" width="18" height="18" />
-            </button>
-          </el-tooltip>
-          <el-tooltip v-if="hasPerm('email:delete')" :content="isTrash ? $t('deletePermanently') : $t('delete')" placement="bottom" :show-after="400">
-            <button type="button" class="action-btn action-btn-danger" @click="handleDelete" :aria-label="isTrash ? $t('deletePermanently') : $t('delete')">
-              <Icon :icon="isTrash ? 'mdi:delete-forever-outline' : 'uiw:delete'" width="15" height="15" />
-            </button>
-          </el-tooltip>
-        </template>
+      <div v-if="selectedCount > 0" class="header-bulk">
+        <span class="action-divider"></span>
+        <span class="selected-pill">{{ $t('selectedCount', { count: selectedCount }) }}</span>
+        <el-tooltip v-if="isTrash && hasPerm('email:delete')" :content="$t('restoreSelected')" placement="bottom" :show-after="400">
+          <button type="button" class="action-btn" @click="handleRestoreSelected" :aria-label="$t('restoreSelected')">
+            <Icon icon="mdi:restore" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="canArchive" :content="$t('archive')" placement="bottom" :show-after="400">
+          <button type="button" class="action-btn" @click="handleArchive(1)" :aria-label="$t('archive')">
+            <Icon icon="mdi:archive-arrow-down-outline" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="canArchive && props.archivedMode" :content="$t('unarchive')" placement="bottom" :show-after="400">
+          <button type="button" class="action-btn" @click="handleArchive(0)" :aria-label="$t('unarchive')">
+            <Icon icon="mdi:archive-arrow-up-outline" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="canLabel" :content="$t('labels')" placement="bottom" :show-after="400">
+          <button type="button" class="action-btn" @click="openLabelDialog('label')" :aria-label="$t('labels')">
+            <Icon icon="mdi:label-multiple-outline" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="canLabel" :content="$t('folders')" placement="bottom" :show-after="400">
+          <button type="button" class="action-btn" @click="openLabelDialog('folder')" :aria-label="$t('folders')">
+            <Icon icon="mdi:folder-move-outline" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="!isTrash && showUnread && hasPerm('email:delete')" :content="$t('markAsRead')" placement="bottom" :show-after="400">
+          <button type="button" class="action-btn" @click="handleRead(1)" :aria-label="$t('markAsRead')">
+            <Icon icon="fluent:mail-read-20-regular" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="!isTrash && showUnread && hasPerm('email:delete')" :content="$t('markAsUnread')" placement="bottom" :show-after="400">
+          <button type="button" class="action-btn" @click="handleRead(0)" :aria-label="$t('markAsUnread')">
+            <Icon icon="fluent:mail-unread-20-regular" width="18" height="18" />
+          </button>
+        </el-tooltip>
+        <el-tooltip v-if="hasPerm('email:delete')" :content="isTrash ? $t('deletePermanently') : $t('delete')" placement="bottom" :show-after="400">
+          <button type="button" class="action-btn action-btn-danger" @click="handleDelete" :aria-label="isTrash ? $t('deletePermanently') : $t('delete')">
+            <Icon :icon="isTrash ? 'mdi:delete-forever-outline' : 'uiw:delete'" width="15" height="15" />
+          </button>
+        </el-tooltip>
       </div>
 
       <div class="header-right">
         <span class="email-count" v-if="total">{{ $t('emailCount', { total: total }) }}</span>
-        <el-tooltip v-if="showAccountIcon" :content="$t('toggleAccountPanel')" placement="bottom" :show-after="400">
+        <el-tooltip v-if="showAccountIcon && hasPerm('account:query')" :content="$t('toggleAccountPanel')" placement="bottom" :show-after="400">
           <button
             type="button"
             class="action-btn account-toggle-btn"
             :class="{ 'is-active': accountShow }"
             @click="changeAccountShow"
             :aria-label="$t('toggleAccountPanel')"
+            :aria-expanded="accountShow"
+            aria-controls="mailbox-panel"
           >
-            <Icon width="15" height="15" icon="akar-icons:dot-grid-fill" />
+            <Icon width="18" height="18" icon="mdi:mailbox-outline" />
           </button>
         </el-tooltip>
       </div>
@@ -101,8 +103,7 @@
               props.type,
               {
                 'right-checked': item.rightChecked,
-                'is-unread': item.unread === EmailUnreadEnum.UNREAD && showUnread,
-                'has-labels': showLabels
+                'is-unread': item.unread === EmailUnreadEnum.UNREAD && showUnread
               }
             ]"
             :data-checked="item.checked"
@@ -131,7 +132,7 @@
             </button>
             <div v-else class="star-spacer"></div>
 
-            <div class="title title-column">
+            <div class="title">
               <div class="email-sender" :class="{ 'has-status': showStatus }">
                 <div class="email-status" v-if="showStatus">
                   <el-tooltip v-if="item.statusIcon" effect="dark" :content="item.statusIcon.content">
@@ -468,7 +469,6 @@ import mailLabelDialog from "@/components/mail-label-dialog/index.vue"
 import { computed, onActivated, reactive, ref, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { useEmailStore } from "@/store/email.js";
 import { useUiStore } from "@/store/ui.js";
-import { useSettingStore } from "@/store/setting.js";
 import { useLabelStore } from "@/store/label.js";
 import { useAiStore } from "@/store/ai.js";
 import { useForwardSourceStore } from "@/store/forward-source.js";
@@ -565,7 +565,6 @@ const props = defineProps({
 const emit = defineEmits(['jump', 'refresh-before', 'refresh-success', 'delete-draft', 'right-search'])
 
 const { t } = useI18n()
-const settingStore = useSettingStore()
 const uiStore = useUiStore();
 const emailStore = useEmailStore();
 const labelStore = useLabelStore();
@@ -603,7 +602,7 @@ let scrollTop = 0
 const latestEmail = ref(null)
 const scrollbarRef = ref(null)
 const isMacOS = /Mac/.test(navigator.platform) && navigator.maxTouchPoints <= 1
-let reqLock = false
+let activeListRequest = null
 let isMobile = ref(innerWidth < 1367)
 let skeletonRows = 0
 const timePaddingRight = ref('16px');
@@ -713,7 +712,7 @@ const itemHeight = computed(() => {
   if (props.showLabels) {
     return isMobile.value ? 90 : 40;
   }
-  return isMobile.value ? 76 : 40;
+  return isMobile.value ? 84 : 40;
 })
 
 watch(emailList, () => {
@@ -863,9 +862,7 @@ function getSkeletonRows() {
   skeletonRows = emailList.length
 }
 
-const accountShow = computed(() => {
-  return uiStore.accountShow && settingStore.settings.manyEmail === 0
-})
+const accountShow = computed(() => uiStore.accountShow)
 
 function starChange(email) {
   if (!email.isStar) {
@@ -1264,40 +1261,35 @@ function jumpDetails(email) {
   emit('jump', email)
 }
 
-function getEmailList(refresh = false) {
-  if (reqLock) return Promise.resolve(false);
+async function getEmailList(refresh = false, reset = false) {
+  if (!refresh && (activeListRequest || loading.value || noLoading.value)) return false
 
-  let emailId = emailList.length > 0 ? emailList.at(-1).emailId : 0;
-  reqLock = true
-
-  if (!refresh) {
-    if (loading.value || noLoading.value) {
-      reqLock = false
-      return Promise.resolve(false)
-    }
-  } else {
+  const request = Symbol()
+  activeListRequest = request
+  const emailId = refresh ? 0 : (emailList.at(-1)?.emailId ?? 0)
+  if (refresh) {
     getSkeletonRows()
-    emailId = 0
-    loading.value = true
     scrollTop = 0
   }
-
-  if (emailList.length === 0) {
-    loading.value = true
-  } else {
-    followLoading.value = !refresh;
+  if (reset) {
+    emailList.length = 0
+    latestEmail.value = null
+    total.value = 0
+    noLoading.value = false
   }
-  let start = Date.now();
+  loading.value = refresh || emailList.length === 0
+  followLoading.value = !loading.value
+  const start = Date.now()
 
-  return props.getEmailList(emailId, queryParam.size).then(async data => {
-    let end = Date.now();
-    let duration = end - start;
+  try {
+    const data = await props.getEmailList(emailId, queryParam.size)
+    const duration = Date.now() - start
     if (duration < 300 && !emailId) {
       await sleep(300 - duration)
     }
-    firstLoad.value = false
+    if (activeListRequest !== request) return false
 
-    let list = data.list.map(item => ({
+    const list = data.list.map(item => ({
       ...item,
       checked: false
     }));
@@ -1309,17 +1301,23 @@ function getEmailList(refresh = false) {
     latestEmail.value = data.latestEmail
     handleList(list);
     emailList.push(...list);
-    if (refresh) scrollbarRef.value?.setScrollTop(0);
+    if (refresh) scrollbarRef.value?.scrollTo(0);
 
     noLoading.value = data.list.length < queryParam.size;
     followLoading.value = data.list.length >= queryParam.size;
 
     total.value = data.total;
     return true;
-  }).finally(() => {
-    loading.value = false
-    reqLock = false
-  })
+  } catch (error) {
+    if (activeListRequest === request) console.error(error)
+    return false
+  } finally {
+    if (activeListRequest === request) {
+      firstLoad.value = false
+      loading.value = false
+      activeListRequest = null
+    }
+  }
 }
 
 function handleList(list) {
@@ -1370,10 +1368,10 @@ function refresh() {
   }).catch(() => {})
 }
 
-function refreshList() {
+function refreshList(reset = false) {
   checkAll.value = false;
   isIndeterminate.value = false;
-  getEmailList(true);
+  return getEmailList(true, reset)
 }
 
 function loadData() {
@@ -1417,7 +1415,8 @@ function renderHighlight(value) {
 
 .email-container {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   padding: 0;
   font-size: 14px;
   color: var(--el-text-color-primary);
@@ -1446,6 +1445,17 @@ function renderHighlight(value) {
     gap: 4px;
     flex: 1;
     min-width: 0;
+
+    &:has(+ .header-bulk) {
+      flex: 0 1 auto;
+    }
+  }
+
+  .header-bulk {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: auto;
   }
 
   .header-right {
@@ -1461,11 +1471,45 @@ function renderHighlight(value) {
       font-variant-numeric: tabular-nums;
     }
   }
+
+  @media (max-width: 1024px) {
+    flex-wrap: wrap;
+    min-height: 44px;
+    height: auto;
+    padding: 4px 10px;
+    column-gap: 6px;
+    row-gap: 0;
+
+    .header-left:has(+ .header-bulk) {
+      flex: 1;
+    }
+
+    .header-right {
+      gap: 4px;
+    }
+
+    .header-bulk {
+      order: 1;
+      flex: 0 0 100%;
+      flex-wrap: wrap;
+      gap: 2px 4px;
+      padding: 1px 0 3px;
+    }
+
+    .action-divider {
+      display: none;
+    }
+
+    .action-btn {
+      width: 28px;
+    }
+  }
 }
 
 .action-btn {
   width: 32px;
   height: 32px;
+  flex-shrink: 0;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -1562,32 +1606,14 @@ function renderHighlight(value) {
   position: relative;
   z-index: 0;
   transition: box-shadow 0.12s ease, background-color 0.12s ease;
-  height: 40px;
+  height: var(--email-row-height);
 
   @media (max-width: 1366px) {
-    height: 76px;
-    padding: 8px 0;
+    padding: 4px 0;
   }
 
   @media (pointer: coarse) {
     user-select: none;
-  }
-
-  &.has-labels {
-    height: 40px;
-
-    @media (max-width: 1366px) {
-      height: 90px;
-      padding: 8px 0;
-    }
-  }
-
-  &.all-email {
-    height: 60px;
-    @media (max-width: 1366px) {
-      height: 124px;
-      padding: 8px 0;
-    }
   }
 
   &.is-unread {
@@ -1670,13 +1696,6 @@ function renderHighlight(value) {
     color: #f4b400;
   }
 
-  .title-column {
-    @media (max-width: 1366px) {
-      grid-template-columns: 1fr !important;
-      gap: 3px !important;
-    }
-  }
-
   .title {
     flex: 1;
     min-width: 0;
@@ -1688,7 +1707,7 @@ function renderHighlight(value) {
     @media (max-width: 1366px) {
       padding-left: 4px;
       padding-right: 14px;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 3px;
     }
 
@@ -1829,6 +1848,7 @@ function renderHighlight(value) {
         flex-direction: column;
         align-items: stretch;
         gap: 2px;
+        line-height: 18px;
       }
 
       .inline-badges {
@@ -1933,6 +1953,7 @@ function renderHighlight(value) {
         color: var(--email-scroll-content-color);
 
         @media (max-width: 1366px) {
+          flex: 0 0 auto;
           display: flex;
           flex-direction: column;
           white-space: normal;

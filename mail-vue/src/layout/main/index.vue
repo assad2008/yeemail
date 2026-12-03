@@ -1,7 +1,7 @@
 <template>
-  <div :class="accountShow && hasPerm('account:query') ? 'main-box-show' : 'main-box-hide'">
-    <div :class="accountShow && hasPerm('account:query') ? 'block-show' : 'block-hide'" @click="uiStore.accountShow = false"></div>
-    <account  :class="accountShow && hasPerm('account:query') ? 'show' : 'hide'" />
+  <div :class="accountShow ? 'main-box-show' : 'main-box-hide'">
+    <div :class="accountShow ? 'block-show' : 'block-hide'" @click="uiStore.accountShow = false"></div>
+    <account id="mailbox-panel" :class="accountShow ? 'show' : 'hide'" :inert="!accountShow" @select-mailbox="closeMobileAccountPanel" />
     <router-view class="main-view" v-slot="{ Component,route }">
       <keep-alive :include="['email','all-email','send','sys-setting','star','user','role','analysis','reg-key','draft','trash','contact','mailbox']">
         <component :is="Component" :key="route.name"/>
@@ -12,12 +12,10 @@
 <script setup>
 import account from '@/layout/account/index.vue'
 import {useUiStore} from "@/store/ui.js";
-import {useSettingStore} from "@/store/setting.js";
 import {computed, onBeforeUnmount, onMounted, watch} from "vue";
 import { useRoute } from 'vue-router'
 import { hasPerm } from "@/perm/perm.js"
 
-const settingStore = useSettingStore()
 const uiStore = useUiStore();
 const route = useRoute()
 let  innerWidth =  window.innerWidth
@@ -25,8 +23,12 @@ let  innerWidth =  window.innerWidth
 let elNotification = null
 
 const accountShow = computed(() => {
-  return uiStore.accountShow && settingStore.settings.manyEmail === 0
+  return uiStore.accountShow && hasPerm('account:query')
 })
+
+function closeMobileAccountPanel() {
+  if (window.innerWidth <= 767) uiStore.accountShow = false
+}
 
 watch(() => uiStore.changeNotice, () => {
 
@@ -94,7 +96,7 @@ const handleResize = () => {
   if (['content','email','send'].includes(route.meta.name)) {
     if (innerWidth !==  window.innerWidth) {
       innerWidth = window.innerWidth;
-      uiStore.accountShow = window.innerWidth >= 767;
+      uiStore.accountShow = window.innerWidth > 767;
     }
   }
 }
@@ -106,10 +108,7 @@ const handleResize = () => {
   position: fixed;
   @media (max-width: 767px) {
     position: absolute;
-    right: 0;
-    border: 0;
-    height: 100%;
-    width: 100%;
+    inset: 0;
     background: rgba(15, 23, 42, 0.45);
     backdrop-filter: blur(2px);
     -webkit-backdrop-filter: blur(2px);
@@ -128,9 +127,10 @@ const handleResize = () => {
 .show {
   transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease;
   @media (max-width: 767px) {
-    position: fixed;
+    position: absolute;
+    inset: 0 auto 0 0;
     z-index: 100;
-    width: 260px;
+    width: min(260px, 100%);
     box-shadow: var(--shadow-elevated);
   }
 }
@@ -145,6 +145,11 @@ const handleResize = () => {
     width: 260px;
     z-index: 100;
   }
+  @media (max-width: 767px) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(260px, 100%);
+  }
 }
 
 
@@ -154,7 +159,7 @@ const handleResize = () => {
   height: calc(100% - 56px);
   position: relative;
   @media (max-width: 767px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: calc(100% - 52px);
   }
 }

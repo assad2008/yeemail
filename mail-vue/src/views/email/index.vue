@@ -103,6 +103,7 @@ const digestShow = ref(false)
 const digestLoading = ref(false)
 const digest = ref(null)
 const existIds = new Set();
+let mailboxRevision = 0
 let pullTimer = null
 let unsubscribe = null
 
@@ -157,7 +158,9 @@ onBeforeUnmount(() => {
 })
 
 watch(() => accountStore.currentAccountId, () => {
-  scroll.value.refreshList();
+  mailboxRevision++
+  existIds.clear()
+  scroll.value.refreshList(true)
 })
 
 watch(
@@ -255,6 +258,7 @@ async function pullLatest() {
   const latestId = scroll.value.latestEmail?.emailId
   const accountId = accountStore.currentAccountId
   const allReceive = scroll.value.latestEmail?.allReceive
+  const revision = mailboxRevision
 
   if (accountId !== scroll.value.latestEmail?.reqAccountId) {
     return
@@ -263,7 +267,7 @@ async function pullLatest() {
   try {
     const list = await emailLatest(latestId, accountId, allReceive);
 
-    if (accountId !== accountStore.currentAccountId || allReceive !== accountStore.currentAccount.allReceive) {
+    if (revision !== mailboxRevision || allReceive !== accountStore.currentAccount.allReceive) {
       return
     }
 
@@ -281,6 +285,7 @@ async function pullLatest() {
           scroll.value.addItem(email)
 
           await sleep(50)
+          if (revision !== mailboxRevision) return
         }
 
       }
@@ -325,18 +330,20 @@ function isTotalFiltered() {
 function getEmailList(emailId, size) {
   const accountId =  accountStore.currentAccountId;
   const allReceive = accountStore.currentAccount.allReceive;
+  const revision = mailboxRevision
   const filtered = isTotalFiltered();
+  const params = {
+    ...emailStore.searchParams,
+    archived: 0,
+    thread: emailStore.threadMode ? 1 : 0
+  }
   return emailStore.fetchList(full =>
-    emailList(accountId, allReceive, emailId, 0, size, 0, full, {
-      ...emailStore.searchParams,
-      archived: 0,
-      thread: emailStore.threadMode ? 1 : 0
-    })
+    emailList(accountId, allReceive, emailId, 0, size, 0, full, params)
   ).then(data => {
     data.latestEmail.reqAccountId = accountId;
     data.latestEmail.allReceive = allReceive;
     // 响应回来时已经切到别的邮箱：这个 total 不属于当前选中项，直接丢掉。
-    if (Number(accountId) === Number(accountStore.currentAccountId)
+    if (revision === mailboxRevision && Number(accountId) === Number(accountStore.currentAccountId)
         && Number(allReceive) === Number(accountStore.currentAccount?.allReceive)) {
       emailStore.setInboxTotal({ accountId, allReceive, total: data.total, filtered })
     }
@@ -365,6 +372,7 @@ function archiveMail(payload, archived) {  const data = Array.isArray(payload) ?
   gap: 5px;
   height: 24px;
   max-width: 280px;
+  min-width: 0;
   padding: 0 4px 0 7px;
   margin-right: 2px;
   border-radius: 6px;
@@ -373,6 +381,11 @@ function archiveMail(payload, archived) {  const data = Array.isArray(payload) ?
   color: var(--chip-color, var(--el-color-primary));
   background: color-mix(in srgb, var(--chip-color, var(--el-color-primary)) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--chip-color, var(--el-color-primary)) 26%, transparent);
+}
+
+.forward-chip > svg,
+.forward-chip .forward-mini {
+  flex-shrink: 0;
 }
 
 .forward-chip .forward-address {

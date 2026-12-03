@@ -18,6 +18,11 @@ app.put('/my/setSignature', async (c) => {
 	return c.json(result.ok(signature));
 });
 
+app.put('/my/defaultInbox', async (c) => {
+	const inbox = await userService.setDefaultInbox(c, await c.req.json(), userContext.getUserId(c));
+	return c.json(result.ok(inbox));
+});
+
 app.delete('/my/delete', async (c) => {
 	await userService.delete(c, userContext.getUserId(c));
 	return c.json(result.ok());
