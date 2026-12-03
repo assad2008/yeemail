@@ -104,6 +104,7 @@ const zh = {
 	otpSmsInvalidPhone: '请输入有效的接收手机号',
 	otpSmsInvalidSenders: '请输入有效的发件地址或域名，最多 30 项',
 	otpSmsInvalidMailboxes: '请选择管理员名下的有效邮箱',
+	otpSmsInvalidMarkRead: '已读标记设置无效',
 	otpSmsInvalidRules: '最多可配置 20 条识别规则。每条须填写有效的发件邮箱或域名，选择主题或正文，并填写包含固定文字和一个 {code} 的模板。',
 	otpSmsGatewayMissing: '短信网关地址或设备 API Key 未配置',
 	otpSmsTestLimited: '每分钟可提交一条测试短信',

@@ -59,7 +59,8 @@ function mailboxActive(mailbox) {
 }
 
 function settingFor(env) {
-	return env.db.prepare('SELECT phone, senders, enabled, revision, rules, detection_mode FROM otp_sms_setting WHERE id = 1').first();
+	// SELECT *：新增列还没执行 /init 时，设置页仍能正常打开。
+	return env.db.prepare('SELECT * FROM otp_sms_setting WHERE id = 1').first();
 }
 
 function insertSms(env, entry, code, method) {
@@ -116,7 +117,20 @@ function finish(env, job, state, detail = '', gatewayId = job.gateway_id, nextAt
 		WHERE job_key = ? AND attempts = ?`).bind(state, detail, gatewayId, nextAt, delivery, deliveryCode, job.job_key, job.attempts).run();
 }
 
-function recordGatewayJob(env, job, reply) {
+async function markForwardedRead(env, job) {
+	if (!job.email_id) return;
+	try {
+		const setting = await env.db.prepare('SELECT mark_read FROM otp_sms_setting WHERE id = 1').first();
+		if (setting?.mark_read !== 1) return;
+		await env.db.prepare(`UPDATE email SET unread = ?
+			WHERE email_id = ? AND unread = ? AND is_del = ?`)
+			.bind(emailConst.unread.READ, job.email_id, emailConst.unread.UNREAD, isDel.NORMAL).run();
+	} catch {
+		// 已读标记失败不能影响短信发送结果。
+	}
+}
+
+async function recordGatewayJob(env, job, reply) {
 	const now = clock();
 	const state = GATEWAY_STATES.has(reply.state) ? reply.state : '';
 	if (['queued', 'waiting_network', 'sending', ''].includes(state)) {
@@ -129,7 +143,10 @@ function recordGatewayJob(env, job, reply) {
 	const detail = reply.detail || reply.hold || ({
 		expired: 'gateway_expired', partial: 'gateway_partial', failed: 'gateway_failed', unknown: 'gateway_unconfirmed'
 	})[state] || '';
-	return finish(env, job, state, detail, reply.id, nextAt, delivery, reply.deliveryCode ?? job.delivery_code);
+	const result = await finish(env, job, state, detail, reply.id, nextAt, delivery, reply.deliveryCode ?? job.delivery_code);
+	// 网关已受理（submitted/partial）才标记已读，避免受理前的失败被误标。
+	if (['submitted', 'partial'].includes(state) && delivery !== 'failed') await markForwardedRead(env, job);
+	return result;
 }
 
 const otpSmsService = {
@@ -141,7 +158,7 @@ const otpSmsService = {
 		]);
 		const { gateway, error } = otpSmsGatewayConfig(env);
 		return {
-			mode: setting?.detection_mode || 'rules', budget, aiReady: aiProvider.isConfigured(aiSettings, env),
+			mode: setting?.detection_mode || 'rules', markRead: setting?.mark_read === 1, budget, aiReady: aiProvider.isConfigured(aiSettings, env),
 			ready: Boolean(gateway), gatewayProblem: error || '', enabled: setting?.enabled === 1,
 			phone: setting?.phone || '', senders: setting?.senders || '', rules: JSON.parse(setting?.rules || '[]'),
 			accountIds: mailboxes.results.filter(mailbox => mailbox.mailbox_revision !== null).map(mailbox => mailbox.account_id),
@@ -176,8 +193,9 @@ const otpSmsService = {
 		return { text: record?.text ?? null };
 	},
 
-	async save(env, { enabled, phone, senders, accountIds, rules, mode } = {}) {
+	async save(env, { enabled, phone, senders, accountIds, rules, mode, markRead } = {}) {
 		if (mode !== undefined && !MODES.includes(mode)) throw new BizError(t('otpSmsInvalidRules'), 400);
+		if (markRead !== undefined && typeof markRead !== 'boolean') throw new BizError(t('otpSmsInvalidMarkRead'), 400);
 		if (typeof enabled !== 'boolean' || typeof phone !== 'string') throw new BizError(t('otpSmsInvalidPhone'), 400);
 		phone = phone.trim().replace(/[ ()-]/g, '');
 		if (/^1\d{10}$/.test(phone)) phone = `+86${phone}`;
@@ -198,16 +216,19 @@ const otpSmsService = {
 
 		// 保留继续监听邮箱的版本，移除后重新添加会生成新版本，已经取消监听的旧任务不会恢复。
 		await env.db.batch([
-			env.db.prepare(`INSERT INTO otp_sms_setting (id, source_id, phone, senders, enabled, revision, rules, detection_mode)
+			env.db.prepare(`INSERT INTO otp_sms_setting (id, source_id, phone, senders, enabled, revision, rules, detection_mode, mark_read)
 				VALUES (1, 0, ?, ?, ?, ?, COALESCE(?, (SELECT rules FROM otp_sms_setting WHERE id = 1), '[]'),
-					COALESCE(?, (SELECT detection_mode FROM otp_sms_setting WHERE id = 1), 'rules'))
+					COALESCE(?, (SELECT detection_mode FROM otp_sms_setting WHERE id = 1), 'rules'),
+					COALESCE(?, (SELECT mark_read FROM otp_sms_setting WHERE id = 1), 0))
 				ON CONFLICT(id) DO UPDATE SET
-					phone = excluded.phone, senders = excluded.senders, enabled = excluded.enabled, rules = excluded.rules, detection_mode = excluded.detection_mode,
+					phone = excluded.phone, senders = excluded.senders, enabled = excluded.enabled, rules = excluded.rules,
+					detection_mode = excluded.detection_mode, mark_read = excluded.mark_read,
 					revision = CASE WHEN otp_sms_setting.phone = excluded.phone
 						AND otp_sms_setting.senders = excluded.senders AND otp_sms_setting.enabled = excluded.enabled
 						AND otp_sms_setting.rules = excluded.rules AND otp_sms_setting.detection_mode = excluded.detection_mode
 						THEN otp_sms_setting.revision ELSE excluded.revision END`)
-				.bind(phone, senders, Number(enabled), crypto.randomUUID(), customRules ? JSON.stringify(customRules) : null, mode ?? null),
+				.bind(phone, senders, Number(enabled), crypto.randomUUID(), customRules ? JSON.stringify(customRules) : null, mode ?? null,
+					markRead === undefined ? null : Number(markRead)),
 			env.db.prepare('DELETE FROM otp_sms_mailbox WHERE account_id NOT IN (SELECT value FROM json_each(?))').bind(selected),
 			env.db.prepare(`INSERT OR IGNORE INTO otp_sms_mailbox (account_id, revision)
 				SELECT account_id, ? FROM (${MAILBOXES} AND a.account_id IN (SELECT value FROM json_each(?)))`)
@@ -337,7 +358,7 @@ const otpSmsService = {
 			}
 			const detection = detectOtp(row, JSON.parse(setting.rules), record.sender);
 			if (detection.reason !== 'uncertain') return await end('no_match').run();
-			const timeoutMs = Math.min(3000, record.expires_at * 1000 - Date.now());
+			const timeoutMs = Math.min(5000, record.expires_at * 1000 - Date.now());
 			if (timeoutMs <= 0) return await end('expired').run();
 			const outcome = await resolveOtp(env, { detection, key, emailId: record.email_id, userId: mailbox.user_id,
 				sender: record.sender, inbound, timeoutMs });

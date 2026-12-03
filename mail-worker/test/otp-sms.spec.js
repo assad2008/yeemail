@@ -90,6 +90,24 @@ describe('OTP SMS eligibility', () => {
 		expect(isTrustedOtpDelivery({ to, from: 'other@gmail.com' }, verified, { email: to }, source, 'issuer.example')).toBe(false);
 	});
 
+	it('accepts an aligned DKIM signature when the sender has no DMARC record', () => {
+		const to = 'support@example.com';
+		const trusted = 'mx.cloudflare.net; dkim=pass header.d=issuer.example header.s=postal; dmarc=none header.from=issuer.example policy.dmarc=none';
+		const mail = headers => ({ headers: [{ key: 'authentication-results', value: headers }] });
+		expect(isTrustedOtpDelivery({ to }, mail(trusted), { email: to }, null, 'issuer.example')).toBe(true);
+		expect(isTrustedOtpDelivery({ to }, mail(trusted.replace('header.d=issuer.example', 'header.d=attacker.example')), { email: to }, null, 'issuer.example')).toBe(false);
+		expect(isTrustedOtpDelivery({ to }, mail(trusted.replace('dmarc=none', 'dmarc=fail')), { email: to }, null, 'issuer.example')).toBe(false);
+	});
+
+	it('accepts an aligned DKIM signature for Gmail CAF forwards without DMARC', () => {
+		const to = 'in-gmail-test@example.com';
+		const from = 'myinbox+caf_=in-gmail-test=example.com@gmail.com';
+		const source = { sourceEmail: 'my.inbox@gmail.com', receiveEmail: to };
+		const authentication = `mx.cloudflare.net; dkim=pass header.d=issuer.example; dmarc=none header.from=issuer.example; spf=pass smtp.mailfrom=${from}`;
+		const headers = [{ key: 'authentication-results', value: authentication }];
+		expect(isTrustedOtpDelivery({ to, from }, { headers }, { email: to }, source, 'issuer.example')).toBe(true);
+	});
+
 	it('accepts authenticated ordinary mail and checks the original recipient of non-Gmail forwards', () => {
 		const to = 'support@example.com';
 		const headers = [{ key: 'authentication-results', value: 'mx.cloudflare.net; dmarc=pass header.from=issuer.example' }];

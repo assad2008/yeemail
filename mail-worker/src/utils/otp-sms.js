@@ -84,6 +84,11 @@ function spfPassFor(results, domain) {
 		&& emailUtils.getDomain(authProperty(value, 'smtp.mailfrom')) === domain);
 }
 
+function dkimPassFor(results, domain) {
+	return Boolean(domain) && results.some(value => /^dkim\s*=\s*pass(?:\s|$)/.test(value)
+		&& authProperty(value, 'header.d') === domain);
+}
+
 export function inboxOtpEnabled(aiCode, aiCodeFilterStr, email) {
 	if (aiCode !== settingConst.aiCode.OPEN) {
 		return false;
@@ -116,7 +121,11 @@ export function isTrustedOtpDelivery(message, mail, account, forwardSource, send
 	if (results.shift() !== 'mx.cloudflare.net') return false;
 	const dmarc = results.some(value => /^dmarc\s*=\s*pass(?:\s|$)/.test(value)
 		&& authProperty(value, 'header.from') === senderDomain);
-	if (!dmarc || !forwardSource) return dmarc;
+	// 很多正常发件域名没有 DMARC 记录（dmarc=none）；只要 DKIM 签名域名与 From 一致，同样可信。
+	const dmarcNone = !dmarc && results.some(value => /^dmarc\s*=\s*none(?:\s|$)/.test(value)
+		&& authProperty(value, 'header.from') === senderDomain);
+	if (!dmarc && !(dmarcNone && dkimPassFor(results, senderDomain))) return false;
+	if (!forwardSource) return true;
 
 	const original = String(forwardSource.sourceEmail || '').trim().toLowerCase();
 	if (!original || !matchesOtpMailbox(message.to, forwardSource.receiveEmail, true)) return false;

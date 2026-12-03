@@ -104,6 +104,7 @@ const en = {
 	otpSmsInvalidPhone: 'Enter a valid recipient phone number',
 	otpSmsInvalidSenders: 'Enter up to 30 valid sender addresses or domains.',
 	otpSmsInvalidMailboxes: 'Choose valid mailboxes owned by the administrator',
+	otpSmsInvalidMarkRead: 'Invalid read-mark setting',
 	otpSmsInvalidRules: 'Add up to 20 rules. Each needs a valid sender address or domain, a subject or body selection, and a template with fixed text and one {code} placeholder.',
 	otpSmsGatewayMissing: 'The SMS gateway URL or device API key is missing',
 	otpSmsTestLimited: 'You can send one test SMS per minute',

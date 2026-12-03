@@ -31,6 +31,11 @@
         </el-select>
       </label>
       <small v-if="form.mode !== 'rules'">{{ $t(settings.aiReady ? 'otpDetection.budgetHint' : 'otpDetection.unconfigured') }}</small>
+      <div class="otp-sms-heading">
+        <span>{{ $t('otpSmsMarkRead') }}</span>
+        <el-switch v-model="form.markRead" :aria-label="$t('otpSmsMarkRead')" />
+      </div>
+      <small>{{ $t('otpSmsMarkReadHint') }}</small>
       <fieldset class="otp-rules">
         <legend>{{ $t('otpSmsRules') }}</legend>
         <p>{{ $t('otpSmsRulesHint', { placeholder: '{code}' }) }}</p>
@@ -78,7 +83,7 @@ import OtpDiagnostics from './otp-diagnostics.vue'
 const { t } = useI18n()
 const emit = defineEmits(['test-queued'])
 const settings = ref(null)
-const form = reactive({ enabled: false, phone: '', senders: '', accountIds: [], rules: [], mode: 'rules' })
+const form = reactive({ enabled: false, phone: '', senders: '', accountIds: [], rules: [], mode: 'rules', markRead: false })
 const settingsVersion = ref(0)
 const loading = ref(false)
 const saving = ref(false)
@@ -103,6 +108,7 @@ function apply(data) {
   settings.value = data
   settingsVersion.value++
   form.mode = data.mode || 'rules'
+  form.markRead = Boolean(data.markRead)
   form.enabled = data.enabled
   form.phone = data.phone
   form.senders = data.senders.replaceAll(',', '\n')

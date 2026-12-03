@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 function configure(accountIds = [source.accountId], options = {}) {
-	return otpSmsService.save(c.env, { enabled: true, phone: '13800138000', senders: 'issuer.example', accountIds, rules: [], ...options });
+	return otpSmsService.save(c.env, { enabled: true, phone: '13800138000', senders: 'issuer.example', accountIds, rules: [], markRead: false, ...options });
 }
 
 function makeMail({ target = source, direct = false, body = 'Your verification code is: 482913.', messageId = crypto.randomUUID(), authFirst = '', age = 0 } = {}) {
@@ -141,6 +141,24 @@ describe('configurable inbox SMS forwarding', () => {
 		expect(await otpSmsService.historyContent(c.env, record.id)).toEqual({ text: null });
 		await c.env.db.prepare('UPDATE otp_sms_job SET sms_text = ?, created_at = unixepoch() - 604801').bind(job.sms_text).run();
 		expect(await otpSmsService.historyContent(c.env, record.id)).toEqual({ text: null });
+	});
+
+	it('marks the original email read after submission without cancelling the pending job', async () => {
+		mockPost(202, { id: jobId, status: 'queued' });
+		await deliver(makeMail());
+		const [job] = await jobs();
+		const unread = () => c.env.db.prepare('SELECT unread FROM email WHERE email_id = ?')
+			.bind(job.email_id).first().then(row => row.unread);
+		expect(await unread()).toBe(0);
+
+		expect((await configure([source.accountId], { markRead: true })).markRead).toBe(true);
+		fetchMock.get(gateway).intercept({ path: `${outbox}/${jobId}`, method: 'GET', headers: authHeaders })
+			.reply(200, { id: jobId, status: 'submitted', delivery_status: 'unconfirmed' });
+		await c.env.db.prepare('UPDATE otp_sms_job SET next_at = 0').run();
+		await otpSmsService.processDue(c.env);
+
+		expect((await jobs())[0].state).toBe('submitted');
+		expect(await unread()).toBe(1);
 	});
 
 	it.each([
@@ -334,11 +352,33 @@ describe('budgeted OTP detection', () => {
 		await deliver(makeMail({ body }));
 		const [job] = await jobs();
 		expect(job).toMatchObject({ detection_method: 'ai', state: 'pending', sms_text: '【YeeMail】issuer.example 验证码 012345' });
+		expect(run.mock.calls[0][1]).toMatchObject({ reasoning_effort: 'none', chat_template_kwargs: { enable_thinking: false } });
 		await c.env.db.prepare('UPDATE otp_sms_job SET next_at = 0').run();
 		mockPost(200, { id: jobId, status: 'submitted' });
 		await otpSmsService.processDue(c.env);
 		expect((await jobs())[0].state).toBe('submitted');
 		expect(run).toHaveBeenCalledTimes(1);
+	});
+
+	it('accepts fenced JSON returned by chat models', async () => {
+		await configure([source.accountId], { mode: 'assist' });
+		run.mockResolvedValue({ response: '```json\n{"pick": "A"}\n```' });
+		mockPost(200, { id: jobId, status: 'submitted' });
+		await deliver(makeMail({ body }));
+		expect((await jobs())[0]).toMatchObject({ detection_method: 'ai', state: 'submitted' });
+	});
+
+	it('retries a failed result from the diagnostic preview', async () => {
+		await configure([source.accountId], { mode: 'assist' });
+		run.mockResolvedValueOnce({ response: '' });
+		await deliver(makeMail({ body }));
+		const [entry] = await decisions();
+		expect(entry.reason).toBe('ai_failed');
+		run.mockResolvedValueOnce({ response: '{"pick":"A"}' });
+		const preview = await otpSmsService.preview(c.env, { emailId: entry.email_id, ai: true });
+		expect(preview.result).toMatchObject({ reason: 'matched', pick: 'A' });
+		expect(run).toHaveBeenCalledTimes(2);
+		expect(await jobs()).toHaveLength(0);
 	});
 
 	it('shares the scheduled inbound analysis without a dedicated call', async () => {

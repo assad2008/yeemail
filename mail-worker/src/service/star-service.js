@@ -51,7 +51,7 @@ const starService = {
 		const usePage = Number.isInteger(page) && page >= 1;
 		// LIMIT -1 / NULL 会退化成“返回全部”，这里统一钳到 1..50。
 		if (!Number.isInteger(size) || size <= 0) {
-			size = usePage ? 15 : 20;
+			size = usePage ? 25 : 20;
 		}
 		if (size > 50) {
 			size = 50;

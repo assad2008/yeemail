@@ -90,7 +90,7 @@ const emailService = {
 		}
 
 		if (!Number.isInteger(size) || size <= 0) {
-			size = usePage ? 15 : 10;
+			size = usePage ? 25 : 10;
 		}
 
 		if (isNaN(full)) {
@@ -772,7 +772,7 @@ const emailService = {
 		const usePage = Number.isInteger(page) && page >= 1;
 
 		if (!Number.isInteger(size) || size <= 0) {
-			size = usePage ? 15 : 50;
+			size = usePage ? 25 : 50;
 		}
 		if (size > 50) {
 			size = 50;
@@ -2021,7 +2021,7 @@ const emailService = {
 		}
 
 		if (!Number.isInteger(size) || size <= 0) {
-			size = usePage ? 15 : 10;
+			size = usePage ? 25 : 10;
 		}
 
 		if (size > 50) {

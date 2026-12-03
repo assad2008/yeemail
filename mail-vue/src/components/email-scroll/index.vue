@@ -480,7 +480,6 @@ import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { EmailUnreadEnum } from "@/enums/email-enum.js";
 import { UseVirtualList } from '@vueuse/components'
-import { useScroll } from '@vueuse/core'
 
 const props = defineProps({
   getEmailList: Function,
@@ -643,7 +642,7 @@ const triggerRef = ref({
 })
 
 const queryParam = reactive({
-  size: 50
+  size: 25
 });
 
 defineExpose({
@@ -660,6 +659,8 @@ defineExpose({
 
 const handleResize = () => {
   isMobile.value = innerWidth < 1367
+  // 窗口变高后一屏可能又放得下全部已加载邮件，需要继续补拉下一页。
+  nextTick(fillViewport)
 }
 
 const handleWheel = () => {
@@ -693,13 +694,33 @@ onUnmounted(() => {
 
 getEmailList()
 
+// 滚动时直接按真实 DOM 距离判断是否到底，而不是只监听 arrivedState.bottom 的变化。
+// 旧逻辑在「触发一次加载后 bottom 一直为 true」时不会再触发，导致第三页永远加载不出来。
 function onScroll(e) {
   scrollTop = e.target.scrollTop;
+  maybeLoadMore(e.target)
 }
 
-const { arrivedState } = useScroll(scrollbarRef, {
-  offset: { bottom: isMobile.value ? 2200 : 1500 }
-})
+function bottomPreloadOffset() {
+  return isMobile.value ? 2200 : 1500
+}
+
+function maybeLoadMore(el) {
+  if (!el || loading.value || activeListRequest || noLoading.value) return
+  if (el.scrollHeight - el.scrollTop - el.clientHeight > bottomPreloadOffset()) return
+  loadData()
+}
+
+// 大屏（如 4K）一屏就能放下整页邮件时，容器没有滚动条，也就不会有 scroll 事件，
+// 需要在每次加载完成后按真实 DOM 尺寸检查：内容不够一屏就继续补拉下一页。
+async function fillViewport() {
+  if (loading.value || activeListRequest || noLoading.value) return
+  await nextTick()
+  const el = scrollbarRef.value?.$el
+  if (!el || emailList.length === 0) return
+  if (el.scrollHeight > el.clientHeight + itemHeight.value * 2) return
+  await getEmailList()
+}
 
 const list = computed(() => {
   return [...emailList, ...expandList]
@@ -750,12 +771,6 @@ watch(noLoading, (isNoLoading) => {
     if (index > -1) expandList.splice(index, 1);
   }
 })
-
-watch(() => arrivedState.bottom, (isBottom) => {
-  if (isBottom && !loading.value) {
-    loadData();
-  }
-});
 
 watch(
   () => emailList.map(item => item.checked),
@@ -1156,6 +1171,9 @@ function deleteEmail(emailIds) {
   })
   if (emailList.length < queryParam.size && !noLoading.value) {
     getEmailList()
+  } else {
+    // 删除后内容可能又不足一屏，继续补拉下一页。
+    nextTick(fillViewport)
   }
 }
 
@@ -1280,6 +1298,7 @@ async function getEmailList(refresh = false, reset = false) {
   loading.value = refresh || emailList.length === 0
   followLoading.value = !loading.value
   const start = Date.now()
+  let loaded = false
 
   try {
     const data = await props.getEmailList(emailId, queryParam.size)
@@ -1303,10 +1322,11 @@ async function getEmailList(refresh = false, reset = false) {
     emailList.push(...list);
     if (refresh) scrollbarRef.value?.scrollTo(0);
 
-    noLoading.value = data.list.length < queryParam.size;
-    followLoading.value = data.list.length >= queryParam.size;
+    noLoading.value = props.type === 'draft' || data.list.length < queryParam.size;
+    followLoading.value = !noLoading.value;
 
     total.value = data.total;
+    loaded = true
     return true;
   } catch (error) {
     if (activeListRequest === request) console.error(error)
@@ -1316,6 +1336,8 @@ async function getEmailList(refresh = false, reset = false) {
       firstLoad.value = false
       loading.value = false
       activeListRequest = null
+      // 4K 等大屏下内容可能不足一屏，加载成功后主动把视口填满。
+      if (loaded) nextTick(fillViewport)
     }
   }
 }

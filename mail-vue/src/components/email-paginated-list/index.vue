@@ -439,7 +439,7 @@
         class="desktop-pagination"
         :current-page="pagination.page"
         :page-size="pagination.size"
-        :page-sizes="[15, 30, 50]"
+        :page-sizes="[15, DEFAULT_PAGE_SIZE, 30, 50]"
         :total="total"
         :pager-count="7"
         background
@@ -611,6 +611,7 @@ import { providerMeta } from "@/enums/forward-source-enum.js";
 import { fromNow } from "@/utils/day.js";
 import { sleep } from "@/utils/time-utils.js";
 
+const DEFAULT_PAGE_SIZE = 25;
 const MAX_SELECT_COUNT = 95;
 
 const props = defineProps({
@@ -672,7 +673,7 @@ const props = defineProps({
   },
   defaultPageSize: {
     type: Number,
-    default: 15
+    default: DEFAULT_PAGE_SIZE
   }
 });
 
@@ -711,7 +712,7 @@ let ignoreNextDeleteWatch = false;
 
 const pagination = reactive({
   page: 1,
-  size: props.defaultPageSize || 15,
+  size: props.defaultPageSize || DEFAULT_PAGE_SIZE,
 });
 
 const position = ref(DOMRect.fromRect({ x: 0, y: 0 }));

@@ -2,6 +2,7 @@ import settingService from '../setting-service';
 import aiProvider from './ai-provider';
 import aiRepo from './ai-repo';
 import aiQuota from './ai-quota';
+import { parseStrictJson } from './ai-parser';
 import { isExcluded } from './ai-inbound';
 import { aiActionConst, aiSwitchConst } from '../../const/ai-const';
 import { verifiedOtp } from '../../utils/otp-sms';
@@ -54,7 +55,7 @@ function selection(detection, code, method) {
 	return index < 0 ? { reason: 'no_pick', method } : { reason: 'matched', code: confirmed, pick: IDS[index], method };
 }
 
-export async function resolveOtp(env, { detection, key, userId, sender, emailId, inbound, replay = false, timeoutMs = 3000 }) {
+export async function resolveOtp(env, { detection, key, userId, sender, emailId, inbound, replay = false, timeoutMs = 5000 }) {
 	const c = { env };
 	const setting = await settingService.query(c);
 	if (isExcluded(setting, { from: { address: sender } })) return { reason: 'excluded' };
@@ -73,6 +74,11 @@ export async function resolveOtp(env, { detection, key, userId, sender, emailId,
 	const day = aiQuota.dayKey();
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([key, detection.fields])));
 	const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+	// 诊断页的手动测试要真正重试上次失败/未选中的结果，而不是回放缓存。
+	if (replay) {
+		await env.db.prepare("DELETE FROM otp_ai_request WHERE job_key = ? AND pick = '' AND reason IN ('ai_failed', 'no_pick')")
+			.bind(key).run();
+	}
 	if (!await reserve(env, key, day)) {
 		const used = await env.db.prepare('SELECT fingerprint, pick, reason FROM otp_ai_request WHERE job_key = ?').bind(key).first();
 		if (used?.fingerprint === fingerprint && used.reason) {
@@ -85,10 +91,17 @@ export async function resolveOtp(env, { detection, key, userId, sender, emailId,
 	const started = Date.now();
 	try {
 		// Text JSON avoids the OpenAI-compatible adapter's response_format retry.
-		reply = await aiProvider.chatJson(c, { tier: 'fast', messages, temperature: 0, maxTokens: OTP_LIMITS.output, timeoutMs, jsonMode: false });
-		const parsed = JSON.parse(reply.text);
-		if (parsed && Object.keys(parsed).length === 1 && Object.hasOwn(parsed, 'pick')) {
-			outcome = selection(detection, detection.candidates[IDS.indexOf(parsed.pick)]?.code, 'ai');
+		// 关闭推理模型的思考过程：16 token 的输出上限不够它先写 reasoning。
+		reply = await aiProvider.chatJson(c, {
+			tier: 'fast', messages, temperature: 0, maxTokens: OTP_LIMITS.output, timeoutMs, jsonMode: false, disableReasoning: true
+		});
+		const parsed = parseStrictJson(reply.text);
+		const pick = typeof parsed?.pick === 'string' ? parsed.pick.trim().toUpperCase() : '';
+		if (parsed && Object.keys(parsed).length === 1 && Object.hasOwn(parsed, 'pick')
+			&& (parsed.pick === null || IDS.includes(pick))) {
+			outcome = parsed.pick === null
+				? { reason: 'no_pick', method: 'ai' }
+				: selection(detection, detection.candidates[IDS.indexOf(pick)]?.code, 'ai');
 		}
 	} catch { /* Keep the reservation when the provider may have received the request. */ }
 	const usage = reply?.usage;

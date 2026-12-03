@@ -44,9 +44,18 @@ const dbInit = {
 		await this.v5_4DB(c);
 		await this.v5_5DB(c);
 		await this.v5_6DB(c);
+		await this.v5_7DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
+	},
+
+	async v5_7DB(c) {
+		try {
+			await c.env.db.prepare('ALTER TABLE otp_sms_setting ADD COLUMN mark_read INTEGER NOT NULL DEFAULT 0').run();
+		} catch (error) {
+			if (!error.message.includes('duplicate column name: mark_read')) throw error;
+		}
 	},
 
 	async v5_6DB(c) {

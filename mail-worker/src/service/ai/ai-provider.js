@@ -143,13 +143,19 @@ function extractWorkersText(result) {
 }
 
 async function callWorkersJson(c, config, options) {
-	const { messages, maxTokens, temperature, timeoutMs } = options;
+	const { messages, maxTokens, temperature, timeoutMs, disableReasoning } = options;
+	const input = {
+		messages,
+		temperature,
+		max_tokens: maxTokens
+	};
+	// 推理模型会把 max_tokens 全部用在思考上，content 为空；固定为短输出时关闭思考。
+	if (disableReasoning) {
+		input.reasoning_effort = 'none';
+		input.chat_template_kwargs = { enable_thinking: false };
+	}
 	const result = await withTimeout(
-		c.env.ai.run(config.model, {
-			messages,
-			temperature,
-			max_tokens: maxTokens
-		}),
+		c.env.ai.run(config.model, input),
 		timeoutMs,
 		'ai_timeout'
 	);
@@ -361,6 +367,7 @@ const aiProvider = {
 			temperature: options.temperature ?? 0.1,
 			timeoutMs: options.timeoutMs ?? AI_JSON_TIMEOUT_MS,
 			jsonMode: options.jsonMode ?? true,
+			disableReasoning: Boolean(options.disableReasoning),
 			signal: options.signal
 		};
 

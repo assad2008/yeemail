@@ -817,6 +817,8 @@ const zh = {
     otpSmsMailboxHint: '选择要监听的邮箱，可多选',
     otpSmsPhone: '接收手机号',
     otpSmsPhoneHint: '输入中国大陆手机号或带国际区号的号码',
+    otpSmsMarkRead: '转发成功后标记原邮件为已读',
+    otpSmsMarkReadHint: '短信网关确认提交后，将原邮件标记为已读；默认关闭。',
     otpSmsSenders: '发件人白名单（可选）',
     otpSmsSendersHint: '填写发件邮箱或域名，每行一项',
     otpSmsRules: '验证码识别规则',

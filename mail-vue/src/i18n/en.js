@@ -817,6 +817,8 @@ const en = {
     otpSmsMailboxHint: 'Choose one or more mailboxes',
     otpSmsPhone: 'Recipient phone number',
     otpSmsPhoneHint: 'Enter a mainland China mobile number or include the country code',
+    otpSmsMarkRead: 'Mark the original email as read after forwarding',
+    otpSmsMarkReadHint: 'Mark the original email as read once the SMS gateway accepts the message. Off by default.',
     otpSmsSenders: 'Sender allowlist (optional)',
     otpSmsSendersHint: 'Enter one email address or domain per line',
     otpSmsRules: 'Verification code rules',
