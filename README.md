@@ -87,52 +87,15 @@ Yee Mail 是一个可以完全跑在 Cloudflare 边缘网络上的多用户邮�
 
 ## 系统架构
 
-```mermaid
-flowchart LR
-    subgraph Client["客户端"]
-        B["浏览器 / PWA"]
-        M["AI 客户端 / MCP"]
-        P["公网 API 调用方"]
-    end
+![Yee Mail 系统架构](./assets/system-architecture.png)
 
-    subgraph Edge["Cloudflare 边缘"]
-        ER["Email Routing<br/>入站邮件"]
-        W["Worker · Hono<br/>API · 定时任务"]
-        AS["Assets<br/>Vue 静态资源"]
-        DO["Durable Object<br/>MailHub"]
-        ES["Email Sending"]
-        RS["Resend<br/>可选"]
-        D1[("D1")]
-        KV[("KV")]
-        R2[("R2 / S3")]
-        AI["Workers AI /<br/>OpenAI 兼容"]
-        V[("Vectorize<br/>可选")]
-        TG["Telegram /<br/>Webhook"]
-        SMS["SMS 网关<br/>可选"]
-    end
+> 架构图为矢量绘制，源文件见 [`assets/system-architecture.json`](./assets/system-architecture.json)，矢量版见 [`assets/system-architecture.svg`](./assets/system-architecture.svg)。图由 [fireworks-tech-graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) 生成，修改后重新执行 `render architecture` 即可。
 
-    B -->|HTTPS| AS
-    B -->|"/api/*"| W
-    B <-->|"WebSocket /realtime"| DO
-    B -->|"/oss/* /static/*<br/>/attachments/* /proxy"| W
-    M -->|"/api/mcp"| W
-    P -->|"/api/public/*"| W
-    ER -->|"email handler"| W
-    W --> D1
-    W --> KV
-    W --> R2
-    W --> AI
-    AI -.->|embedding| V
-    W --> DO
-    W -->|发信| ES
-    W -.->|发信| RS
-    W -->|通知| TG
-    W -.->|验证码短信| SMS
-```
+图中三层分别是**访问入口**（发件人、浏览器 / PWA、MCP 与公开 API）、**Cloudflare 边缘**（Email Routing、Worker 运行时、MailHub Durable Object）、**数据 · AI · 投递**（D1、KV、R2/S3、Workers AI 与外部投递通道）。真实部署时 Workers AI 也可替换为任意 OpenAI 兼容接口，语义检索可额外绑定 Vectorize。
 
 **请求路由**
 
-Worker 入口按路径分流：`/realtime` 交给 Durable Object 做 WebSocket 升级，`/proxy` 走签名校验后的外链图代理，`/api/*` 交给 Hono，`/oss/*`、`/static/*`、`/attachments/*` 直接从 R2 取对象（`raw/` 前缀始终 404，原始邮件只能通过鉴权接口 `/api/email/raw` 读取），其余路径交给静态资源绑定。`wrangler.toml` 中的 `run_worker_first` 正是这几个前缀。
+Worker 入口按路径分流：`/realtime` 交给 Durable Object 做 WebSocket 升级，`/proxy` 走签名校验后的外链图代理，`/api/*` 交给 Hono，`/oss/*`、`/static/*`、`/attachments/*` 直接从 R2 取对象（`raw/` 前缀始终 404，原始邮件只能通过鉴权接口 `/api/email/raw` 读取），其余路径交给静态资源绑定（Workers Assets 提供 Vue 前端）。`wrangler.toml` 中的 `run_worker_first` 正是这几个前缀。
 
 **一次收信的链路**
 
@@ -661,6 +624,7 @@ cloud-mail
 │   ├── .env.dev / .env.remote / .env.release  # 三种构建模式的环境变量
 │   └── vite.config.js
 │
+├── assets                       # 架构图源文件与导出（JSON / SVG / PNG）
 ├── docs                         # 设计与实施方案（本地保留，已被 .gitignore 忽略）
 ├── deploy.ps1                   # Windows 一键部署脚本
 ├── LICENSE

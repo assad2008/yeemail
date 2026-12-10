@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "mode": "architecture",
+  "template_type": "architecture",
+  "style": 1,
+  "width": 1120,
+  "height": 760,
+  "title": "Yee Mail 系统架构",
+  "subtitle": "Cloudflare Workers 上的 Serverless 邮箱平台：入站路由 · 边缘运行时 · 存储与 AI · 外部投递",
+  "containers": [
+    { "id": "access", "x": 40, "y": 100, "width": 1040, "height": 132, "label": "访问入口" },
+    { "id": "edge", "x": 40, "y": 272, "width": 1040, "height": 136, "label": "Cloudflare 边缘" },
+    { "id": "infra", "x": 40, "y": 468, "width": 1040, "height": 156, "label": "数据 · AI · 投递" }
+  ],
+  "nodes": [
+    { "id": "sender", "kind": "rect", "x": 190, "y": 160, "width": 200, "height": 52, "label": "外部发件人", "sublabel": "SMTP 投递", "fill": "#f8fafc", "stroke": "#94a3b8", "flat": true },
+    { "id": "browser", "kind": "rect", "x": 440, "y": 160, "width": 240, "height": 52, "label": "浏览器 / PWA", "sublabel": "邮件界面 · 可安装", "fill": "#f8fafc", "stroke": "#94a3b8", "flat": true },
+    { "id": "dev", "kind": "rect", "x": 720, "y": 160, "width": 260, "height": 52, "label": "开放接口", "sublabel": "MCP · Public API", "fill": "#f8fafc", "stroke": "#94a3b8", "flat": true },
+
+    { "id": "routing", "kind": "rect", "x": 190, "y": 332, "width": 200, "height": 56, "label": "Email Routing", "sublabel": "入站邮件 · Catch-all", "fill": "#eff6ff", "stroke": "#3b82f6", "flat": true },
+    { "id": "worker", "kind": "double_rect", "x": 450, "y": 332, "width": 350, "height": 56, "label": "Worker · Hono", "sublabel": "API · Cron · 邮件处理", "fill": "#dbeafe", "stroke": "#2563eb" },
+    { "id": "do", "kind": "hexagon", "x": 860, "y": 332, "width": 200, "height": 56, "label": "MailHub DO", "sublabel": "WebSocket 实时推送", "fill": "#ede9fe", "stroke": "#8b5cf6", "flat": true },
+
+    { "id": "d1", "kind": "cylinder", "x": 195, "y": 520, "width": 140, "height": 80, "label": "D1", "sublabel": "用户 · 邮件 · 规则", "fill": "#f0fdf4", "stroke": "#22c55e" },
+    { "id": "kv", "kind": "cylinder", "x": 375, "y": 520, "width": 140, "height": 80, "label": "KV", "sublabel": "会话 · 配置缓存", "fill": "#f0fdf4", "stroke": "#22c55e" },
+    { "id": "r2", "kind": "cylinder", "x": 555, "y": 520, "width": 140, "height": 80, "label": "R2 / S3", "sublabel": "附件 · 原始邮件", "fill": "#f0fdf4", "stroke": "#22c55e" },
+    { "id": "ai", "kind": "double_rect", "x": 735, "y": 528, "width": 140, "height": 64, "label": "Workers AI", "sublabel": "摘要 · 翻译 · 检索", "fill": "#faf5ff", "stroke": "#a855f7" },
+    { "id": "out", "kind": "rect", "x": 915, "y": 528, "width": 140, "height": 64, "label": "外部投递", "sublabel": "发信 · 通知 · 短信", "fill": "#fff7ed", "stroke": "#f97316", "flat": true }
+  ],
+  "arrows": [
+    { "id": "a-inbound-mail", "source": "sender", "target": "routing", "source_port": "bottom", "target_port": "top", "flow": "read", "label": "SMTP" },
+    { "id": "b-route-worker", "source": "routing", "target": "worker", "source_port": "right", "target_port": "left", "flow": "read", "label": "入站" },
+    { "id": "c-browser-worker", "source": "browser", "target": "worker", "source_port": "bottom", "target_port": "top", "flow": "read", "label": "/api · /realtime", "route_points": [[560, 250], [616, 250]] },
+    { "id": "d-dev-worker", "source": "dev", "target": "worker", "source_port": "bottom", "target_port": "top", "flow": "control", "label": "MCP", "route_points": [[850, 262], [634, 262]] },
+    { "id": "e-worker-do", "source": "worker", "target": "do", "source_port": "right", "target_port": "left", "flow": "control", "label": "WS" },
+    { "id": "f1-worker-d1", "source": "worker", "target": "d1", "source_port": "bottom", "target_port": "top", "flow": "write", "label": "落库", "route_points": [[589, 430], [265, 430]] },
+    { "id": "f2-worker-kv", "source": "worker", "target": "kv", "source_port": "bottom", "target_port": "top", "flow": "write", "label": "会话", "route_points": [[607, 442], [445, 442]] },
+    { "id": "f3-worker-r2", "source": "worker", "target": "r2", "source_port": "bottom", "target_port": "top", "flow": "write", "label": "附件" },
+    { "id": "f4-worker-ai", "source": "worker", "target": "ai", "source_port": "bottom", "target_port": "top", "flow": "control", "route_points": [[643, 454], [805, 454]] },
+    { "id": "f5-worker-out", "source": "worker", "target": "out", "source_port": "bottom", "target_port": "top", "flow": "data", "label": "投递", "route_points": [[661, 418], [985, 418]] }
+  ],
+  "legend_orientation": "horizontal",
+  "legend_x": 48,
+  "legend_y": 676,
+  "legend_locked": true,
+  "legend": [
+    { "flow": "read", "label": "请求 / 邮件流" },
+    { "flow": "control", "label": "调用" },
+    { "flow": "write", "label": "读写存储" },
+    { "flow": "data", "label": "外部投递" }
+  ],
+  "footer": "Yee Mail · Cloudflare Workers 邮箱平台架构",
+  "footer_x": 48,
+  "footer_y": 728
+}
