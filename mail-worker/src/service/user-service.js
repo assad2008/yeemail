@@ -28,6 +28,7 @@ import { chunkForBind } from '../lib/d1-limit';
 import signatureUtils from '../utils/signature-utils';
 import userContext from '../security/user-context';
 import { closeUserSessions } from '../websocket/notify';
+import { isAdminEmail } from '../utils/admin-utils';
 
 // 用户列表不下发口令哈希与盐。
 const userListColumns = Object.fromEntries(
@@ -170,6 +171,7 @@ const userService = {
 
 		for (const userId of userIds) {
 			await this.assertAdminTargetAllowed(c, userId);
+			await permService.assertTargetUserWithinCaller(c, userId);
 		}
 
 		await starService.removeByUserIds(c, userIds);
@@ -367,6 +369,8 @@ const userService = {
 
 		const { password, userId } = params;
 		await this.assertAdminTargetAllowed(c, userId);
+		// 不能重置一个权限高于自己的账号的密码后再登进去。
+		await permService.assertTargetUserWithinCaller(c, userId);
 		await this.resetPassword(c, { password }, userId);
 		await c.env.kv.delete(KvConst.AUTH_INFO + userId);
 		await closeUserSessions(c.env, userId);
@@ -377,6 +381,7 @@ const userService = {
 		const { status, userId } = params;
 
 		await this.assertAdminTargetAllowed(c, userId);
+		await permService.assertTargetUserWithinCaller(c, userId);
 
 		await orm(c)
 			.update(user)
@@ -395,6 +400,9 @@ const userService = {
 		const { type, userId } = params;
 
 		await this.assertAdminTargetAllowed(c, userId);
+		// 目标账号和新身份都必须落在调用者的权限范围内，否则 user:set-type 就能自提权。
+		await permService.assertTargetUserWithinCaller(c, userId);
+		await permService.assertRoleWithinCaller(c, type);
 
 		const roleRow = await roleService.selectById(c, type);
 
@@ -466,6 +474,10 @@ const userService = {
 
 		let { email, type, password } = params;
 
+		if (isAdminEmail(c.env, email)) {
+			throw new BizError(t('cannotRegAdminEmail'), 403);
+		}
+
 		if (!c.env.domain.includes(emailUtils.getDomain(email))) {
 			throw new BizError(t('notEmailDomain'));
 		}
@@ -490,6 +502,8 @@ const userService = {
 			type = role?.roleId;
 		} else {
 			role = await roleService.selectById(c, type);
+			// 不能给别人发一个权限比自己还高的身份。
+			await permService.assertRoleWithinCaller(c, type);
 		}
 
 		if (!role) {
@@ -516,11 +530,15 @@ const userService = {
 	},
 
 	async resetSendCount(c, params) {
+		await this.assertAdminTargetAllowed(c, params.userId);
+		await permService.assertTargetUserWithinCaller(c, params.userId);
 		await orm(c).update(user).set({ sendCount: 0 }).where(eq(user.userId, params.userId)).run();
 	},
 
 	async restore(c, params) {
 		const { userId, type } = params
+		await this.assertAdminTargetAllowed(c, userId);
+		await permService.assertTargetUserWithinCaller(c, userId);
 		await orm(c)
 			.update(user)
 			.set({ isDel: isDel.NORMAL })

@@ -1,4 +1,4 @@
-import { parseHTML } from 'linkedom';
+import { sanitizeEmailDocument } from '../utils/html-sanitizer';
 
 // 预览页自身的样式：静态常量，绝不拼接邮件内容。
 const PREVIEW_CSS = `
@@ -44,27 +44,13 @@ const PREVIEW_CSS = `
 
 export default function emailHtmlTemplate(html, nonce) {
 
-	const { document } = parseHTML(html);
-	document.querySelectorAll('script').forEach(script => script.remove());
-	// 去掉内联事件和 javascript: 伪协议，避免 innerHTML 后再执行。
-	document.querySelectorAll('*').forEach(el => {
-		for (const name of el.getAttributeNames()) {
-			const lower = name.toLowerCase();
-			if (lower.startsWith('on') || lower === 'srcdoc') {
-				el.removeAttribute(name);
-				continue;
-			}
-			if (!['href', 'src', 'xlink:href', 'action', 'formaction', 'poster', 'background'].includes(lower)) {
-				continue;
-			}
-			const value = (el.getAttribute(name) || '').trim();
-			if (/^(javascript|vbscript):/i.test(value)) {
-				el.removeAttribute(name);
-			}
-		}
-	});
-	html = document.toString();
-	html = html.replace(/{{domain}}/g, '/');
+	// 用白名单净化替换原来的「删 script + 删 on* + 删 javascript:」黑名单：
+	// 黑名单挡不住 java&#9;script:（浏览器会先剔除制表符）和 <math>/<noscript> 类 mXSS，
+	// 而本页与 API 同源，漏一个就是全站 XSS。
+	// 先把 {{domain}} 还原成站点根路径再净化：净化器只认最终形态的 URL，
+	// 否则站内邮件的内嵌图（{{domain}}attachments/…）会被当成非法地址丢掉。
+	html = String(html || '').replace(/{{domain}}/g, '/');
+	html = sanitizeEmailDocument(html);
 	// 邮件 HTML 只作为字符串数据下发；\\u003C 防止 </script> 提前闭合内联脚本。
 	const safeHtmlJson = JSON.stringify(html).replace(/</g, '\\u003C');
 	const nonceAttr = nonce ? ` nonce="${nonce}"` : '';

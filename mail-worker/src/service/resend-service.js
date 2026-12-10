@@ -20,12 +20,14 @@ const STATUS_BY_EVENT = {
 
 const resendService = {
 
-	// 配置了 resend_webhook_secret 时强制校验 Svix 签名；未配置则保持旧行为（兼容已有部署）。
+	// 强制校验 Svix 签名：resend_webhook_secret 未配置时一律拒绝。
+	// 旧实现在没配密钥时直接 return true，等于任何匿名请求都能改邮件投递状态。
 	async verifySignature(c, rawBody) {
 		const secret = c.env.resend_webhook_secret;
 
 		if (!secret) {
-			return true;
+			console.error('resend webhook: 未配置 resend_webhook_secret，已拒绝未签名事件');
+			return false;
 		}
 
 		const id = c.req.header('svix-id');

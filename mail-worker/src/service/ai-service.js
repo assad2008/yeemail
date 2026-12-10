@@ -338,7 +338,7 @@ const aiService = {
 
 		let items = new Map();
 		try {
-			items = await aiRepo.selectMany(c, emailIds);
+			items = await aiRepo.selectMany(c, emailIds, userId);
 		} catch (e) {
 			console.warn('ai meta: email_ai unavailable', e.message);
 		}

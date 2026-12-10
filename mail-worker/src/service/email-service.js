@@ -27,9 +27,9 @@ import { att } from '../entity/att';
 import telegramService from './telegram-service';
 import webhookService from './webhook-service';
 import forwardMime from '../utils/forward-mime';
-import verifyUtils from '../utils/verify-utils';
 import { notifyMailWsFromContext } from '../websocket/notify';
 import proxyService from './proxy-service';
+import { normalizeAddressList, sanitizeSenderName, formatSender, sanitizeSubject } from '../utils/address-utils';
 import emailScope from '../lib/email-scope';
 import labelService from './label-service';
 import permService from './perm-service';
@@ -235,7 +235,7 @@ const emailService = {
 		}
 
 		await this.attachLabels(c, userId, list);
-		await this.attachAiMeta(c, list);
+		await this.attachAiMeta(c, userId, list);
 
 		if (!latestEmail) {
 			latestEmail = {
@@ -491,7 +491,7 @@ const emailService = {
 		}
 
 		await this.attachLabels(c, userId, list);
-		await this.attachAiMeta(c, list);
+		await this.attachAiMeta(c, userId, list);
 
 		const latestEmail = list.length > 0
 			? { emailId: list[0].emailId, accountId: list[0].accountId, userId }
@@ -515,12 +515,13 @@ const emailService = {
 	},
 
 	// 列表/详情统一挂 AI 元数据：一次批量查，避免每行一条 SQL。
-	async attachAiMeta(c, list) {
+	// userId 必传：email_ai 里含摘要/验证码/魔法链接，漏掉归属过滤就是跨用户越权。
+	async attachAiMeta(c, userId, list) {
 		if (!list?.length) {
 			return;
 		}
 		try {
-			const map = await aiRepo.selectMany(c, list.map(item => item.emailId));
+			const map = await aiRepo.selectMany(c, list.map(item => item.emailId), userId);
 			for (const item of list) {
 				item.ai = map.get(item.emailId) || null;
 			}
@@ -1014,28 +1015,7 @@ const emailService = {
 	},
 
 	normalizeAddressList(value) {
-		if (value == null || value === '') {
-			return [];
-		}
-		const list = Array.isArray(value) ? value : [value];
-		const result = [];
-		const seen = new Set();
-		for (const item of list) {
-			const address = String(item ?? '').trim();
-			if (!address) {
-				continue;
-			}
-			if (!verifyUtils.isEmail(address)) {
-				throw new BizError(t('notEmail'));
-			}
-			const key = address.toLowerCase();
-			if (seen.has(key)) {
-				continue;
-			}
-			seen.add(key);
-			result.push(address);
-		}
-		return result;
+		return normalizeAddressList(value);
 	},
 
 	// 发送入口：公共校验、参数准备、渠道选择和结果汇总。
@@ -1056,6 +1036,13 @@ const emailService = {
 
 		ccEmail = this.normalizeAddressList(ccEmail);
 		bccEmail = this.normalizeAddressList(bccEmail);
+		// 收件人以前完全没校验：会直接进 Resend/CF 的 to 字段与落库的 recipient。
+		receiveEmail = this.normalizeAddressList(receiveEmail);
+
+		if (receiveEmail.length === 0) {
+			throw new BizError(t('emptyEmail'));
+		}
+
 		const takenAddress = new Set((receiveEmail || []).map(item => String(item).toLowerCase()));
 		ccEmail = ccEmail.filter(address => !takenAddress.has(address.toLowerCase()));
 		ccEmail.forEach(address => takenAddress.add(address.toLowerCase()));
@@ -1417,8 +1404,9 @@ const emailService = {
 	async sendBatchByResend(resendToken, params) {
 		const resend = new Resend(resendToken);
 		const sendForm = {
-			from: `${params.name} <${params.accountEmail}>`,
-			subject: params.subject,
+			// 显示名清洗后再拼接：name 直接来自请求体，含 CRLF/尖括号会拼出额外信头或第二个发件人。
+			from: formatSender(params.name, params.accountEmail),
+			subject: sanitizeSubject(params.subject),
 			text: params.text,
 			html: params.html
 		};
@@ -1438,9 +1426,9 @@ const emailService = {
 
 	async sendByCloudflareEmail(c, params) {
 		const sendForm = {
-			from: { email: params.accountEmail, name: params.name },
+			from: { email: params.accountEmail, name: sanitizeSenderName(params.name) },
 			to: [...params.receiveEmail],
-			subject: params.subject
+			subject: sanitizeSubject(params.subject)
 		};
 
 		if (params.ccEmail.length > 0) {
@@ -1484,9 +1472,9 @@ const emailService = {
 		const resend = new Resend(resendToken);
 
 		const sendForm = {
-			from: `${params.name} <${params.accountEmail}>`,
+			from: formatSender(params.name, params.accountEmail),
 			to: [...params.receiveEmail],
-			subject: params.subject,
+			subject: sanitizeSubject(params.subject),
 			text: params.text,
 			html: params.html,
 			attachments: await this.toResendAttachments(params.attachments)
@@ -1910,7 +1898,7 @@ const emailService = {
 
 		const map = new Map(rows.map(row => [row.emailId, row]));
 		const ordered = ids.map(id => map.get(id)).filter(Boolean);
-		await this.attachAiMeta(c, ordered);
+		await this.attachAiMeta(c, userId, ordered);
 		return ordered;
 	},
 

@@ -2,6 +2,7 @@ import s3Service from './s3-service';
 import settingService from './setting-service';
 import kvObjService from './kv-obj-service';
 import { publicFileHeaders } from '../utils/att-headers';
+import { isPublicObjectKey } from '../utils/object-key-utils';
 
 const r2Service = {
 
@@ -62,6 +63,11 @@ const r2Service = {
 	 * can serve KV / R2 / S3 the same way.
 	 */
 	async toObjResp(c, key) {
+		// 匿名读入口统一在这里收口：非公共前缀一律按不存在处理，避免各处路由各写一份判断。
+		if (!isPublicObjectKey(key)) {
+			return null;
+		}
+
 		try {
 			const storageType = await this.storageType(c);
 

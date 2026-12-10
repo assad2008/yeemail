@@ -446,6 +446,7 @@ const en = {
     timeoutErrorMsg: 'Timeout. Try again later',
     serverBusyErrorMsg: 'Server busy. Please try again later',
     reqFailErrorMsg: 'Request failed. Try again later',
+    oauthStateInvalid: 'Login state validation failed, please sign in again',
     message: 'Messages',
     language: 'Language',
     preferredLanguage: 'Default language',

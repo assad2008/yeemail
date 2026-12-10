@@ -49,7 +49,7 @@ Yee Mail 是一个可以完全跑在 Cloudflare 边缘网络上的多用户邮�
 ### 自动化与通知
 
 - **Telegram 推送**：把收到的邮件推送到 Telegram 机器人（支持多个 chat id），可自定义显示发件人 / 收件人 / 正文，并提供 30 天有效的 Web 预览页。
-- **Webhook**：以 JSON POST 推送入站邮件，可配置 Authorization 密钥与重试次数，单次请求 10 秒超时。
+- **Webhook**：以 JSON POST 推送入站邮件，可配置 Authorization 密钥与重试次数（0–5），单次请求 10 秒超时。URL 必须是 https 公网地址，内网/回环/元数据地址与明文 http 会被拒绝，请求不跟随 3xx 跳转。
 - **站外转发**：通过 Cloudflare `send_email` 绑定（`forward`）转发到其他已校验地址。
 - **Resend**：按域名配置 Resend Token 发信，并接收投递状态 Webhook（送达、退信、投诉、延迟）；配置 `resend_webhook_secret` 后强制校验 Svix 签名与 5 分钟时间窗。
 - **第三方登录**：GitHub、Google OAuth 登录与账号绑定。
@@ -222,7 +222,7 @@ pnpm wrangler secret put jwt_secret
 | --- | --- | --- |
 | `password` | ✅ | 首次初始化时创建管理员账号的密码；之后请在界面中修改密码，修改该密钥不会重置已有密码 |
 | `jwt_secret` | ✅ | 签发与校验登录 Token，同时是 `/api/init` 的校验密钥；修改后所有已登录会话立即失效 |
-| `resend_webhook_secret` | 可选 | 校验 Resend Webhook 的 Svix 签名 |
+| `resend_webhook_secret` | 可选 | 校验 Resend Webhook 的 Svix 签名；未配置时 `/api/webhooks` 一律 401 |
 | `OTP_SMS_GATEWAY_URL` | 可选 | 验证码短信网关 HTTPS 基址 |
 | `OTP_SMS_DEVICE_KEY` | 可选 | 验证码短信网关上签发给本站的设备 Key |
 | `OTP_SMS_ACCESS_CLIENT_ID` | 可选 | Cloudflare Access 的 Service Token ID |
@@ -380,7 +380,7 @@ pnpm deploy
 | --- | --- | --- |
 | `password` | ✅ | 初始化管理员账号的密码（`/api/init` 使用，之后改密请走界面） |
 | `jwt_secret` | ✅ | 登录 Token 签名与 `/api/init` 校验 |
-| `resend_webhook_secret` | 可选 | 校验 Resend Webhook 的 Svix 签名；不配置时不做签名校验 |
+| `resend_webhook_secret` | 可选 | 校验 Resend Webhook 的 Svix 签名；**未配置时 `/api/webhooks` 直接拒绝请求**（投递状态不会回写） |
 | `OTP_SMS_GATEWAY_URL` / `OTP_SMS_DEVICE_KEY` / `OTP_SMS_ACCESS_CLIENT_ID` / `OTP_SMS_ACCESS_CLIENT_SECRET` | 可选 | 验证码短信转发所需 |
 
 ### 后台系统设置
@@ -394,7 +394,7 @@ pnpm deploy
 | 注册与登录 | OAuth（GitHub / Google）、Turnstile（站点 Key / Secret Key）、注册 / 登录 / 添加邮箱的验证方式与频控 |
 | 邮箱 | 添加邮箱、多邮箱、前缀长度与过滤规则、未知收件人策略、自动清理与排除规则、黑名单（发件人 / 主题 / 正文） |
 | 发信 | 发信开关、按域名配置 Resend Token、Cloudflare Email Sending 状态 |
-| 通知 | Telegram（Bot Token / Chat ID / 展示字段）、Webhook（URL / 密钥 / 重试）、站外转发 |
+| 通知 | Telegram（Bot Token / Chat ID / 展示字段）、Webhook（URL / 密钥 / 重试；URL 仅支持 https 公网地址）、站外转发 |
 | 存储 | R2 自定义域名、S3 兼容存储（Endpoint / Region / Bucket / AK / SK / Path Style） |
 | AI | 引擎与模型、入站分析开关与上限、排除域名、每日简报与生成小时、语义检索、MCP 访问密钥 |
 
@@ -754,13 +754,19 @@ Turnstile 未配置或站点 Key / Secret Key 不匹配。检查「系统设置 
 ## 安全建议
 
 - 使用高强度随机 `jwt_secret` 和管理员密码，并且只通过 `wrangler secret` 保存，不要写进 `wrangler.toml`。
+- `jwt_secret` 必须在调用 `/api/init` **之前**配置好：未配置时 `/api/init` 会返回 500（fail-closed），不再放行任何请求。
+- 登录 token 有 **30 天绝对有效期**（`TOKEN_EXPIRE` 同时写进 JWT 的 `exp`）：即使每天都在用，到期后也要重新登录，避免被盗 token 靠活跃续期长期有效。
+- 同一个邮箱连续 10 次密码错误会被锁定 15 分钟（计数在 KV 的 `login-fail:` 前缀下，登录成功后清零）；未知邮箱与密码错误返回同一文案，无法用于枚举账号。
+- `admin` 指向的邮箱不允许注册或通过「添加邮箱」创建：超管身份按邮箱判定，放开等于允许抢注。
+- 匿名对象路由（`/oss/*`、`/attachments/*`、`/static/*`）只放行 `attachments/` 与 `static/` 前缀，其余键（包括 KV 业务键与 `raw/`）一律 404。
+- 站点公告等后台富文本按白名单净化后才写入并下发，只保留排版标签与 http(s) 链接。
 - 对外开放注册时启用 Turnstile，或改为「注册密钥」模式；必要时在 Cloudflare WAF 中限制 `/api/login`、`/api/register` 的请求频率。
 - 管理员邮箱尽量使用独立地址，并妥善保管；开启 GitHub / Google OAuth 时检查回调地址配置。
 - public token 与 MCP 访问密钥具备实际的邮箱访问能力，不要写进前端代码或提交到仓库；一旦泄露，立即重新签发 public token 或删除对应密钥。
 - MCP 密钥在数据库中只保存 SHA-256 哈希且明文仅显示一次，但请仍按密码对待；不再使用时及时删除。
 - R2 存储桶保持私有，附件优先通过 Worker 代理访问；配置自定义附件域名前先评估公开访问的风险。原始邮件（`raw/` 前缀）始终禁止直连，只能通过鉴权的 `/api/email/raw` 读取。
 - 生产环境关闭 `orm_log`，避免 SQL 与业务数据进入日志；同时关注 `[observability]` 的日志保留策略。
-- Resend Webhook 建议配置 `resend_webhook_secret`，否则 `/api/webhooks` 不校验签名，任何人都能伪造投递状态。
+- Resend Webhook 必须配置 `resend_webhook_secret`：未配置时 `/api/webhooks` 一律返回 401，任何人都无法伪造投递状态（未开启投递状态回写时可以不配）。
 - 定期备份 D1：
 
   ```bash

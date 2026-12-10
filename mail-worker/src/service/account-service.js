@@ -14,6 +14,7 @@ import roleService from './role-service';
 import { t } from '../i18n/i18n';
 import verifyRecordService from './verify-record-service';
 import signatureUtils from '../utils/signature-utils';
+import { isAdminEmail } from '../utils/admin-utils';
 
 const accountService = {
 
@@ -35,6 +36,10 @@ const accountService = {
 
 		if (!verifyUtils.isEmail(email)) {
 			throw new BizError(t('notEmail'));
+		}
+
+		if (isAdminEmail(c.env, email)) {
+			throw new BizError(t('cannotRegAdminEmail'), 403);
 		}
 
 		if (!c.env.domain.includes(emailUtils.getDomain(email))) {

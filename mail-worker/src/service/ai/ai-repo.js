@@ -134,17 +134,27 @@ const aiRepo = {
 	},
 
 	// 列表一次最多 50 条，这里仍按 D1 绑定参数余量分片。
-	async selectMany(c, emailIds) {
-		const ids = [...new Set((emailIds || []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+	// userId 必传：email_ai 只有 email_id/user_id，没有它就只能靠 email_id 全局匹配，
+	// 那等于把别人邮件的摘要/验证码/魔法链接按 id 遍历出去（越权）。调用方没有 userId 时直接返回空。
+	async selectMany(c, emailIds, userId) {
+		const owner = Number(userId);
 		const map = new Map();
+
+		if (!Number.isInteger(owner) || owner <= 0) {
+			return map;
+		}
+
+		const ids = [...new Set((emailIds || []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
 		if (ids.length === 0) {
 			return map;
 		}
-		for (const chunk of chunkForBind(ids, 1)) {
-			const placeholders = chunk.map((_, index) => `?${index + 1}`).join(',');
+
+		for (const chunk of chunkForBind(ids, 1, 1)) {
+			// 第 1 个绑定参数固定是 user_id，邮件 id 从 ?2 开始，偏移量随分片长度变化。
+			const placeholders = chunk.map((_, index) => `?${index + 2}`).join(',');
 			const { results } = await c.env.db.prepare(
-				`SELECT ${META_COLUMNS} FROM email_ai WHERE email_id IN (${placeholders})`
-			).bind(...chunk).all();
+				`SELECT ${META_COLUMNS} FROM email_ai WHERE user_id = ?1 AND email_id IN (${placeholders})`
+			).bind(owner, ...chunk).all();
 			for (const row of results || []) {
 				map.set(Number(row.email_id), toMeta(row));
 			}

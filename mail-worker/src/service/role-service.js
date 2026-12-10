@@ -10,6 +10,7 @@ import user from '../entity/user';
 import verifyUtils from '../utils/verify-utils';
 import { t } from '../i18n/i18n.js';
 import emailUtils from '../utils/email-utils';
+import permService from './perm-service.js';
 
 const roleService = {
 
@@ -32,6 +33,12 @@ const roleService = {
 		banEmail = banEmail.join(',');
 
 		availDomain = availDomain.join(',');
+
+		// 先校验再落库：不能给新角色挂上调用者自己没有的权限，否则 role:add 等于提权。
+		// 校验失败时不能留下一条空壳角色。
+		if (permIds.length > 0) {
+			await permService.assertPermIdsWithinCaller(c, permIds);
+		}
 
 		roleRow = await orm(c).insert(role).values({...params, banEmail, availDomain, userId}).returning().get();
 
@@ -81,6 +88,12 @@ const roleService = {
 		banEmail = banEmail.join(',')
 
 		availDomain = availDomain.join(',')
+
+		// 编辑角色同样受上界约束，防止把任意角色改成超管等价身份。
+		// 必须在删除旧权限之前校验：抛错时不能把角色权限清空。
+		if (permIds.length > 0) {
+			await permService.assertPermIdsWithinCaller(c, permIds);
+		}
 
 		await orm(c).update(role).set({...params, banEmail, availDomain}).where(eq(role.roleId, roleId)).run();
 		await orm(c).delete(rolePerm).where(eq(rolePerm.roleId, roleId)).run();

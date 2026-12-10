@@ -1,6 +1,7 @@
 import KvConst from '../const/kv-const';
 import setting from '../entity/setting';
 import orm from '../entity/orm';
+import { getTableColumns } from 'drizzle-orm';
 import {settingConst, verifyRecordType} from '../const/entity-const';
 import fileUtils from '../utils/file-utils';
 import r2Service from './r2-service';
@@ -9,8 +10,8 @@ import BizError from '../error/biz-error';
 import {t} from '../i18n/i18n'
 import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
-import domainUtils from '../utils/domain-uitls';
-import { assertSafeBaseUrl } from './ai/ai-url';
+import { assertSafeBaseUrl, assertSafeOutboundUrl } from './ai/ai-url';
+import { sanitizeRichText, stripTags } from '../utils/html-sanitizer';
 
 // get() 会把这些字段打码后返回；set() 收到打码值时应忽略，避免覆盖真实密钥。
 const MASKED_VALUE = '******';
@@ -24,6 +25,13 @@ const SECRET_FIELDS = [
 	'webhookSecret',
 	'aiApiKey'
 ];
+
+// 只接受 setting 表真实存在的列：前端会把 get() 的结果整包带回来
+//（hasR2、storageType、regVerifyOpen 等派生字段不是列），
+// 同时挡住构造字段名的批量赋值。
+const WRITABLE_FIELDS = new Set(Object.keys(getTableColumns(setting)));
+
+const MAX_WEBHOOK_RETRY = 5;
 
 const settingService = {
 
@@ -134,13 +142,33 @@ const settingService = {
 	},
 
 	async set(c, params) {
+		if (!params || typeof params !== 'object' || Array.isArray(params)) {
+			return;
+		}
+
 		const settingData = await this.query(c);
+
+		// 先把非列字段剔掉，后续每一步都只处理白名单内的键。
+		for (const key of Object.keys(params)) {
+			if (!WRITABLE_FIELDS.has(key)) {
+				delete params[key];
+			}
+		}
 
 		// 前端可能把 get() 返回的脱敏值原样回传，绝不能把它写回数据库覆盖真密钥。
 		for (const key of SECRET_FIELDS) {
 			if (typeof params[key] === 'string' && params[key].includes(MASKED_VALUE)) {
 				delete params[key];
 			}
+		}
+
+		// 站点公告会渲染到所有用户的浏览器里，且与 Webmail 同源：只保留排版标签。
+		if (params.noticeTitle !== undefined) {
+			params.noticeTitle = stripTags(params.noticeTitle, { maxLength: 120 });
+		}
+
+		if (params.noticeContent !== undefined) {
+			params.noticeContent = sanitizeRichText(params.noticeContent, { maxLength: 4000 });
 		}
 
 		let resendTokens = { ...settingData.resendTokens };
@@ -224,8 +252,21 @@ const settingService = {
 			params.aiSemanticSwitch = Number(params.aiSemanticSwitch) === 0 ? 0 : 1;
 		}
 
+		// Webhook 与 S3 Endpoint 都是 Worker 会主动发请求的地址：
+		// 必须限定为 https 公网主机，否则后台可把它指向内网/元数据地址，或让密钥明文外发。
 		if (params.webhookUrl !== undefined) {
-			params.webhookUrl = domainUtils.toOssDomain(params.webhookUrl) || '';
+			params.webhookUrl = this.safeOutboundUrl(params.webhookUrl);
+		}
+
+		if (params.endpoint !== undefined) {
+			params.endpoint = this.safeOutboundUrl(params.endpoint);
+		}
+
+		if (params.webhookRetry !== undefined) {
+			const retry = Number(params.webhookRetry);
+			params.webhookRetry = Number.isFinite(retry)
+				? Math.min(Math.max(Math.trunc(retry), 0), MAX_WEBHOOK_RETRY)
+				: 0;
 		}
 
 		params.resendTokens = JSON.stringify(resendTokens);
@@ -240,6 +281,26 @@ const settingService = {
 
 		await orm(c).update(setting).set({ ...params }).returning().get();
 		await this.refresh(c);
+	},
+
+	// 后台可配、Worker 会主动请求的地址统一走这里做校验（空值表示关闭）。
+	// 允许省略协议（与旧版 toOssDomain 行为一致），但显式写 http:// 会被拒绝。
+	safeOutboundUrl(raw) {
+		let value = String(raw ?? '').trim();
+
+		if (!value) {
+			return '';
+		}
+
+		if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) {
+			value = `https://${value}`;
+		}
+
+		try {
+			return assertSafeOutboundUrl(value);
+		} catch (e) {
+			throw new BizError(t(e.message === 'outbound_url_insecure' ? 'outboundUrlInsecure' : 'outboundUrlInvalid'));
+		}
 	},
 
 	async deleteBackground(c) {
@@ -363,7 +424,8 @@ const settingService = {
 			loginVerifyOpen: settingRow.loginVerifyOpen,
 			syncDelete: settingRow.syncDelete,
 			noticeTitle: settingRow.noticeTitle,
-			noticeContent: settingRow.noticeContent,
+			// 输出侧再净化一次：修复前写入的历史数据可能带脚本。
+			noticeContent: sanitizeRichText(settingRow.noticeContent, { maxLength: 4000 }),
 			noticeType: settingRow.noticeType,
 			noticeDuration: settingRow.noticeDuration,
 			noticePosition: settingRow.noticePosition,

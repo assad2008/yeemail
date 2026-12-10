@@ -13,7 +13,30 @@ import {t} from '../i18n/i18n';
 const BIND_TOKEN_GEN = 'oauth-bind';
 const BIND_TOKEN_TTL = 10 * 60;
 
+// OAuth state：后端签发、10 分钟有效的一次性登录状态凭证。
+// 前端在跳转授权前取一次并存入 sessionStorage，回调时比对后再提交给后端验签，
+// 这样攻击者截获的 code 无法被塞进受害者浏览器完成登录（登录 CSRF）。
+const OAUTH_STATE_GEN = 'oauth-state';
+const OAUTH_STATE_TTL = 10 * 60;
+
 const oauthService = {
+
+	async issueState(c) {
+		const nonce = crypto.randomUUID();
+		const state = await jwtUtils.generateToken(c, { gen: OAUTH_STATE_GEN, nonce }, OAUTH_STATE_TTL);
+
+		return { state };
+	},
+
+	async assertState(c, state) {
+		const payload = await jwtUtils.verifyToken(c, String(state || ''));
+
+		if (!payload || payload.gen !== OAUTH_STATE_GEN || !payload.nonce) {
+			throw new BizError(t('oauthStateInvalid'), 400);
+		}
+
+		return payload;
+	},
 
 	// 未绑定的 OAuth 账号在登录接口先拿到短期 bindToken，再凭它注册并绑定邮箱。
 	async bindUser(c, params) {
@@ -66,7 +89,9 @@ const oauthService = {
 
 	async githubLogin(c, params) {
 
-		const { code, redirectUri } = params;
+		const { code, redirectUri, state } = params;
+
+		await this.assertState(c, state);
 
 		const setting = await settingService.query(c);
 		this.assertEnabled(setting, 'githubSwitch');
@@ -118,7 +143,9 @@ const oauthService = {
 
 	async googleLogin(c, params) {
 
-		const { code, redirectUri } = params;
+		const { code, redirectUri, state } = params;
+
+		await this.assertState(c, state);
 
 		const setting = await settingService.query(c);
 		this.assertEnabled(setting, 'googleSwitch');

@@ -1,13 +1,24 @@
 import settingService from '../service/setting-service';
 import userService from '../service/user-service';
+import { timingSafeEqual } from '../utils/crypto-utils';
+import { t } from '../i18n/i18n';
 
 const dbInit = {
 	async init(c) {
 
+		const expected = c.env.jwt_secret;
+
+		// jwt_secret 是 /init 唯一的凭证，未配置时必须 fail-closed。
+		// 旧写法 c.req.header(...) !== c.env.jwt_secret 在两者都是 undefined 时
+		// （没配 secret、也没带请求头）会判定相等，等于把迁移入口直接开放。
+		if (!expected) {
+			return c.text(t('jwtSecretMissing'), 500);
+		}
+
 		const secret = c.req.header('x-init-secret');
 
-		if (secret !== c.env.jwt_secret) {
-			return c.text('❌ JWT secret mismatch');
+		if (!secret || !timingSafeEqual(secret, expected)) {
+			return c.text('❌ JWT secret mismatch', 403);
 		}
 
 		await this.intDB(c);

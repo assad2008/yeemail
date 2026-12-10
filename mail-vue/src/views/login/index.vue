@@ -286,7 +286,7 @@ import {cvtR2Url} from "@/utils/convert.js";
 import {loginUserInfo} from "@/request/my.js";
 import {permsToRouter} from "@/perm/perm.js";
 import {useI18n} from "vue-i18n";
-import {oauthBindUser, oauthGithubLogin, oauthGoogleLogin} from "@/request/ouath.js";
+import {oauthBindUser, oauthGithubLogin, oauthGoogleLogin, oauthState} from "@/request/ouath.js";
 import {reloadTurnstileScript} from "@/utils/turnstile-script.js";
 import loading from "@/components/loading/index.vue";
 
@@ -304,12 +304,12 @@ const show = ref('login')
 
 const oauthKeys = ['github', 'google']
 
-const oauthProvider = computed(() => {
-  const fromState = route.query.state
-  if (oauthKeys.includes(fromState)) return fromState
+// 只认本地 sessionStorage：回调里的 state 现在是后端签发的凭证，不再用来标识 provider
+//（旧实现把 state 当 provider 用，等于完全没有 CSRF 防护）。
+function currentOauthProvider() {
   const fromStore = sessionStorage.getItem('oauthProvider')
   return oauthKeys.includes(fromStore) ? fromStore : null
-})
+}
 
 const oauthProviders = computed(() => {
   const allProviders = [
@@ -459,13 +459,35 @@ const getEmailName = (email) => {
   return email.split('@')[0]
 }
 
-function oauthLogin(provider) {
+async function oauthLogin(provider) {
   const clientId = settingStore.settings[provider + 'ClientId']
   const redirectUri = encodeURIComponent(window.location.origin + '/login')
+
+  // 先向后端要一个短期 state，授权回调时校验，防止把别人的 code 塞进当前浏览器。
+  let state = ''
+  try {
+    const data = await oauthState()
+    state = data?.state || ''
+  } catch (e) {
+    state = ''
+  }
+
+  if (!state) {
+    ElMessage({
+      message: t('reqFailErrorMsg'),
+      type: 'error',
+      plain: true,
+    })
+    return
+  }
+
   sessionStorage.setItem('oauthProvider', provider)
+  sessionStorage.setItem('oauthState', state)
+
+  const encodedState = encodeURIComponent(state)
   const authorizeUrls = {
-    github: `https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email&state=${provider}`,
-    google: `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=openid+profile+email&state=${provider}`,
+    github: `https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email&state=${encodedState}`,
+    google: `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=openid+profile+email&state=${encodedState}`,
   }
   window.location.href = authorizeUrls[provider]
 }
@@ -481,14 +503,32 @@ async function oauthGetUser() {
 
   const params = new URLSearchParams(window.location.search)
   const code = params.get('code')
-  if (!code || !oauthProvider.value) return
+  if (!code) return
 
-  const provider = oauthProvider.value
+  const provider = currentOauthProvider()
+  const callbackState = params.get('state')
+  const expectedState = sessionStorage.getItem('oauthState')
+
+  // state 不匹配说明这次回调不是本浏览器发起的（登录 CSRF），直接丢弃，不做 code 交换。
+  if (!provider || !callbackState || !expectedState || callbackState !== expectedState) {
+    sessionStorage.removeItem('oauthProvider')
+    sessionStorage.removeItem('oauthState')
+    window.history.replaceState({}, '', window.location.origin + window.location.pathname)
+    ElMessage({
+      message: t('oauthStateInvalid'),
+      type: 'error',
+      duration: 4000,
+      plain: true,
+    })
+    return
+  }
+
   oauthLoading.value = true
   sessionStorage.removeItem('oauthProvider')
+  sessionStorage.removeItem('oauthState')
   window.history.replaceState({}, '', window.location.origin + window.location.pathname)
 
-  loginFns[provider](code, window.location.origin + '/login').then(data => {
+  loginFns[provider](code, window.location.origin + '/login', callbackState).then(data => {
 
     bindForm.bindToken = data.bindToken;
 

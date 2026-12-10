@@ -7,6 +7,7 @@ import userService from '../service/user-service';
 import permService from '../service/perm-service';
 import { t } from '../i18n/i18n'
 import app from '../hono/hono';
+import { timingSafeEqual } from '../utils/crypto-utils';
 
 const exclude = [
 	'/login',
@@ -118,7 +119,9 @@ app.use('*', async (c, next) => {
 
 		const userPublicToken = await c.env.kv.get(KvConst.PUBLIC_KEY);
 		const publicToken = c.req.header(constant.TOKEN_HEADER);
-		if (publicToken !== userPublicToken) {
+
+		// 定长比较：避免按字符提前返回。
+		if (!userPublicToken || !publicToken || !timingSafeEqual(publicToken, userPublicToken)) {
 			throw new BizError(t('publicTokenFail'), 401);
 		}
 		return await next();

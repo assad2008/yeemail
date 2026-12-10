@@ -14,6 +14,7 @@ import { isDel, roleConst } from '../const/entity-const';
 import email from '../entity/email';
 import KvConst from '../const/kv-const';
 import proxyService from './proxy-service';
+import { isAdminEmail } from '../utils/admin-utils';
 
 const publicService = {
 
@@ -115,6 +116,10 @@ const publicService = {
 		for (const emailRow of list) {
 			if (!verifyUtils.isEmail(emailRow.email)) {
 				throw new BizError(t('notEmail'));
+			}
+
+			if (isAdminEmail(c.env, emailRow.email)) {
+				throw new BizError(t('cannotRegAdminEmail'), 403);
 			}
 
 			if (!c.env.domain.includes(emailUtils.getDomain(emailRow.email))) {

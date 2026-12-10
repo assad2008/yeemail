@@ -2,6 +2,7 @@ import orm from '../entity/orm';
 import regKey from '../entity/reg-key';
 import { inArray, like, eq, desc, sql, or, and, gt } from 'drizzle-orm';
 import roleService from './role-service';
+import permService from './perm-service';
 import BizError from '../error/biz-error';
 import { toUtc } from '../utils/date-uitil';
 import userService from './user-service';
@@ -35,6 +36,9 @@ const regKeyService = {
 		if (!roleRow) {
 			throw new BizError(t('roleNotExist'));
 		}
+
+		// 注册码绑定的是角色：不能签发一个权限高于自己的角色，否则等于绕过注册限制提权。
+		await permService.assertRoleWithinCaller(c, roleId);
 
 		const expireUtc = toUtc(expireTime)
 		if (!expireUtc.isValid()) {

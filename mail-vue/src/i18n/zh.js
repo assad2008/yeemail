@@ -446,6 +446,7 @@ const zh = {
     timeoutErrorMsg: '请求超时，请稍后重试',
     serverBusyErrorMsg: '服务器繁忙，请稍后重试',
     reqFailErrorMsg: '请求失败，请稍后再试',
+    oauthStateInvalid: '登录状态校验失败，请重新发起登录',
     message: '邮件详情',
     language: '语言环境',
     preferredLanguage: '首选语言',

@@ -14,7 +14,7 @@ function toBase64(bytes) {
 }
 
 // 定长比较，避免按字符提前返回暴露哈希前缀。
-function timingSafeEqual(a, b) {
+export function timingSafeEqual(a, b) {
 	const left = encoder.encode(String(a ?? ''));
 	const right = encoder.encode(String(b ?? ''));
 

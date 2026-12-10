@@ -37,6 +37,60 @@ export function normalizeBaseUrl(raw) {
 	return String(raw || '').trim().replace(/\/+$/, '');
 }
 
+// 主机安全校验：拒绝 IP 字面量、回环/内网/元数据地址与内部域名后缀。
+// 返回小写主机名；不合法时抛错（错误码由调用方转成 i18n 文案）。
+function assertSafeHost(host, invalidCode) {
+	if (!host || BLOCKED_HOSTS.includes(host)) {
+		throw new Error(invalidCode);
+	}
+	if (BLOCKED_SUFFIXES.some(suffix => host.endsWith(suffix))) {
+		throw new Error(invalidCode);
+	}
+	if (host.startsWith('[') || host.includes(':')) {
+		// IPv6 字面量一律拒绝：回环/ULA/链路本地难以穷举。
+		throw new Error(invalidCode);
+	}
+	if (isBlockedIpv4(parseIpv4(host))) {
+		throw new Error(invalidCode);
+	}
+	if (!host.includes('.')) {
+		// 单标签主机（http://intranet/）在集群内会被解析到内网服务。
+		throw new Error(invalidCode);
+	}
+	return host;
+}
+
+// 通用的出站地址校验（Webhook / S3 Endpoint 等后台可配、Worker 会主动请求的地址）。
+// 只允许 https，拒绝 userinfo、内网/元数据/单标签主机；端口不限（S3 兼容存储常用非 443）。
+// 返回 origin + pathname，查询串与 hash 一律丢弃。
+export function assertSafeOutboundUrl(raw) {
+	const value = normalizeBaseUrl(raw);
+	if (!value) {
+		throw new Error('outbound_url_empty');
+	}
+	if (value.length > 300 || /\s/.test(value)) {
+		throw new Error('outbound_url_invalid');
+	}
+
+	let url;
+	try {
+		url = new URL(value);
+	} catch {
+		throw new Error('outbound_url_invalid');
+	}
+
+	if (url.protocol !== 'https:') {
+		throw new Error('outbound_url_insecure');
+	}
+	if (url.username || url.password) {
+		throw new Error('outbound_url_invalid');
+	}
+
+	assertSafeHost(url.hostname.toLowerCase(), 'outbound_url_invalid');
+
+	return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
+}
+
 // 通过则返回规范化地址，否则抛错（错误码由调用方转成 i18n 文案）。
 export function assertSafeBaseUrl(raw) {
 	const value = normalizeBaseUrl(raw);
@@ -64,22 +118,9 @@ export function assertSafeBaseUrl(raw) {
 		throw new Error('ai_base_url_invalid');
 	}
 
-	const host = url.hostname.toLowerCase();
-	if (!host || BLOCKED_HOSTS.includes(host)) {
-		throw new Error('ai_base_url_invalid');
-	}
-	if (BLOCKED_SUFFIXES.some(suffix => host.endsWith(suffix))) {
-		throw new Error('ai_base_url_invalid');
-	}
-	if (host.startsWith('[') || host.includes(':')) {
-		// IPv6 字面量一律拒绝：回环/ULA/链路本地难以穷举。
-		throw new Error('ai_base_url_invalid');
-	}
-	if (isBlockedIpv4(parseIpv4(host))) {
-		throw new Error('ai_base_url_invalid');
-	}
+	assertSafeHost(url.hostname.toLowerCase(), 'ai_base_url_invalid');
 
 	return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }
 
-export default { normalizeBaseUrl, assertSafeBaseUrl };
+export default { normalizeBaseUrl, assertSafeBaseUrl, assertSafeOutboundUrl };
